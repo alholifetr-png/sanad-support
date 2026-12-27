@@ -57,6 +57,19 @@ function send_reset(string $email): void
     );
 }
 
+/** رسالة الحساب الجديد: رابط لتعيين كلمة المرور بدل إرسالها نصاً في البريد */
+function send_invite(array $u): void
+{
+    send_mail(
+        $u['email'],
+        'بيانات حسابك في ' . config('app_name'),
+        "مرحباً {$u['name']}،\n\nأُنشئ لك حساب في " . config('app_name') . ".\n\nبريد الدخول: {$u['email']}\n\nعيّن كلمة مرورك من هذا الرابط (صالح 48 ساعة):\n"
+        . app_link('p=reset&t=' . issue_token((int)$u['id'], 'reset', 172800))
+        . "\n\nصفحة الدخول:\n" . app_link('p=login')
+        . "\n\nإن انتهت مدة الرابط فاستخدم «استعادة كلمة المرور» من صفحة الدخول."
+    );
+}
+
 function trusted_customer(string $email, string $name): ?array
 {
     $email = mb_strtolower(trim($email));

@@ -437,3 +437,7 @@ fieldset{border-radius:10px}
 .as-msg.bot{align-self:flex-end;background:color-mix(in srgb,var(--accent) 12%,var(--card))}
 .as-panel form{display:flex;gap:6px;padding:10px;border-top:1px solid var(--line);margin:0}
 .as-panel input[name=message]{flex:1;min-width:0;margin:0}
+
+.delete-box { margin-top: .5rem; }
+.delete-box summary { cursor: pointer; color: var(--err-text); }
+.delete-box form { display: grid; gap: .5rem; margin-top: .5rem; justify-items: start; }

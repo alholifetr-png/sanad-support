@@ -67,3 +67,34 @@ function staff_reply(array $t, int $userId, string $body, bool $note, array $fil
     cancel_confirmations($id);
     notify_customer($id);
 }
+
+/** حذف تذكرة نهائياً مع رسائلها ومرفقاتها */
+function delete_ticket(int $id): void
+{
+    $files = rows('SELECT stored FROM attachments WHERE ticket_id = ?', [$id]);
+    db()->beginTransaction();
+    try {
+        foreach (['attachments', 'confirmations', 'messages'] as $table) q("DELETE FROM $table WHERE ticket_id = ?", [$id]);
+        // مهمة رد معلقة لتذكرة محذوفة تبقى تعيد جدولة نفسها
+        q("DELETE FROM jobs WHERE type = 'ai' AND payload = ?", [json_encode(['ticket' => $id])]);
+        q('DELETE FROM tickets WHERE id = ?', [$id]);
+        db()->commit();
+    } catch (Throwable $ex) {
+        db()->rollBack();
+        throw $ex;
+    }
+    foreach ($files as $f) {
+        $path = upload_dir() . '/' . $f['stored'];
+        if (is_file($path) && !unlink($path)) error_log("cannot delete attachment {$f['stored']}");
+    }
+}
+
+/** حذف حساب عميل وكل تذاكره. حسابات الموظفين والمديرين لا تُحذف من هنا */
+function delete_customer(int $userId): bool
+{
+    if (!row("SELECT id FROM users WHERE id = ? AND role = 'customer'", [$userId])) return false;
+    foreach (rows('SELECT id FROM tickets WHERE user_id = ?', [$userId]) as $t) delete_ticket((int)$t['id']);
+    q('DELETE FROM tokens WHERE user_id = ?', [$userId]);
+    q('DELETE FROM users WHERE id = ?', [$userId]);
+    return true;
+}

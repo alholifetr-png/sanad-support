@@ -143,3 +143,12 @@ function pager(int $page, int $totalPages, string $baseQuery): string
     if ($page < $totalPages) $links[] = '<a class="btn-outline" href="' . e($baseQuery . '&page=' . ($page + 1)) . '">التالي</a>';
     return '<div class="pager">' . implode('', $links) . '</div>';
 }
+
+/** زر حذف يطلب تأكيداً صريحاً (سياسة CSP تمنع confirm() المضمنة) */
+function delete_box(string $action, string $do, string $label, string $warning): string
+{
+    return '<details class="delete-box"><summary>' . e($label) . '</summary>'
+        . '<form method="post" action="' . e($action) . '">' . csrf_field() . '<input type="hidden" name="do" value="' . e($do) . '">'
+        . '<label class="inline"><input type="checkbox" name="sure" value="1" required> ' . e($warning) . '</label>'
+        . '<button type="submit" class="btn-danger">تأكيد الحذف</button></form></details>';
+}

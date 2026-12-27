@@ -319,6 +319,22 @@ case 'ticket':
 
     if ($post) {
         $do = input('do', 20);
+        if (in_array($do, ['delete_ticket', 'delete_customer'], true)) {
+            if ($u['role'] !== 'admin') abort(403, 'الحذف للمدير فقط.');
+            if (input('sure', 1) !== '1') redirect("?p=ticket&id=$id");
+            if ($do === 'delete_ticket') {
+                delete_ticket($id);
+                audit('ticket.delete', "#$id");
+                flash("تم حذف التذكرة #$id.");
+                redirect('?p=tickets');
+            }
+            if (delete_customer((int)$t['user_id'])) {
+                audit('user.delete', (string)$t['user_id']);
+                flash('تم حذف العميل وكل تذاكره.');
+                redirect('?p=tickets');
+            }
+            redirect("?p=ticket&id=$id");
+        }
         if ($do === 'article' && $staff) {
             if (!license_valid() || !rate_limit('draft:' . $u['id'], 20, 600)) abort(429, 'تمهّل قليلاً.');
             try {
@@ -483,6 +499,15 @@ case 'ticket':
     if (!$staff && !$t['rating'] && in_array($t['status'], ['resolved', 'closed'], true)) {
         $html .= form("?p=ticket&id=$id", '<input type="hidden" name="do" value="rate"><label><span>كيف تقيّم الدعم؟</span><select name="rating">' . options([5 => 'ممتاز', 4 => 'جيد جداً', 3 => 'جيد', 2 => 'ضعيف', 1 => 'سيئ'], 5) . '</select></label>', 'إرسال التقييم', 'compact-form');
     }
+    if ($u['role'] === 'admin') {
+        $html .= '<div class="card">'
+            . delete_box("?p=ticket&id=$id", 'delete_ticket', 'حذف هذه التذكرة', 'أحذف التذكرة ورسائلها ومرفقاتها نهائياً')
+            . (row("SELECT id FROM users WHERE id = ? AND role = 'customer'", [$t['user_id']])
+                ? delete_box("?p=ticket&id=$id", 'delete_customer', 'حذف هذا العميل', 'أحذف العميل وكل تذاكره نهائياً')
+                : '')
+            . '</div>';
+    }
+
     render("#$id — {$t['subject']}", $html);
     break;
 
@@ -1145,7 +1170,12 @@ case 'actions':
 case 'users':
     $me = require_role('admin');
     if ($post) {
-        if (input('do', 10) === 'toggle') {
+        if (input('do', 10) === 'delete') {
+            if (input('sure', 1) === '1' && delete_customer($id)) {
+                audit('user.delete', (string)$id);
+                flash('تم حذف العميل وكل تذاكره.');
+            }
+        } elseif (input('do', 10) === 'toggle') {
             if ($id !== (int)$me['id']) {
                 q('UPDATE users SET active = 1 - active WHERE id = ?', [$id]);
                 audit('user.toggle', (string)$id);
@@ -1154,12 +1184,17 @@ case 'users':
             $email = mb_strtolower(input('email', 190));
             $pw    = (string)($_POST['password'] ?? '');
             $role  = input('role', 10);
-            if (password_problem($pw) || !filter_var($email, FILTER_VALIDATE_EMAIL) || !in_array($role, ['agent', 'admin'], true) || row('SELECT id FROM users WHERE email = ?', [$email])) {
+            $name  = input('name', 100);
+            $send  = input('send', 1) === '1';
+            // كلمة المرور اختيارية عند الإرسال: يعيّنها صاحب الحساب من الرابط
+            if ($pw === '' && $send) $pw = bin2hex(random_bytes(24));
+            if ($name === '' || password_problem($pw) || !filter_var($email, FILTER_VALIDATE_EMAIL) || !in_array($role, ['customer', 'agent', 'admin'], true) || row('SELECT id FROM users WHERE email = ?', [$email])) {
                 flash('بيانات غير صالحة أو البريد مستخدم مسبقاً.', 'error');
             } else {
-                q("INSERT INTO users (name, email, password_hash, role, verified, created_at) VALUES (?,?,?,?,1,?)", [input('name', 100), $email, hash_password($pw), $role, now()]);
+                q("INSERT INTO users (name, email, password_hash, role, verified, created_at) VALUES (?,?,?,?,1,?)", [$name, $email, hash_password($pw), $role, now()]);
                 audit('user.create', "$email $role");
-                flash('تمت إضافة المستخدم.');
+                if ($send) send_invite(row('SELECT * FROM users WHERE email = ?', [$email]));
+                flash($send ? 'تمت إضافة المستخدم وأُرسلت رسالة الحساب إلى بريده.' : 'تمت إضافة المستخدم.');
             }
         }
         redirect('?p=users');
@@ -1173,6 +1208,7 @@ case 'users':
             $x['active'] ? '<span class="badge badge-ok">نشط</span>' : '<span class="badge badge-err">معطّل</span>',
             (int)$x['id'] !== (int)$me['id']
                 ? '<form method="post" action="?p=users&amp;id=' . (int)$x['id'] . '">' . csrf_field() . '<input type="hidden" name="do" value="toggle"><button class="btn-outline">' . ($x['active'] ? 'تعطيل' : 'تفعيل') . '</button></form>'
+                  . ($x['role'] === 'customer' ? delete_box('?p=users&id=' . (int)$x['id'], 'delete', 'حذف', 'أحذف العميل وكل تذاكره نهائياً') : '')
                 : '—',
         ],
         rows('SELECT * FROM users WHERE is_guest = 0 ORDER BY id DESC LIMIT 500')
@@ -1183,8 +1219,9 @@ case 'users':
             '?p=users',
             field('الاسم', 'name')
             . field('البريد الإلكتروني', 'email', 'email')
-            . field('كلمة المرور', 'password', 'password')
-            . '<label><span>الدور</span><select name="role"><option value="agent">موظف دعم</option><option value="admin">مدير</option></select></label>',
+            . field('كلمة المرور (اتركها فارغة ليعيّنها بنفسه)', 'password', 'password', '', false)
+            . '<label><span>الدور</span><select name="role"><option value="customer">عميل</option><option value="agent">موظف دعم</option><option value="admin">مدير</option></select></label>'
+            . '<label class="inline"><input type="checkbox" name="send" value="1" checked> أرسل بيانات الدخول إلى بريده</label>',
             'إضافة مستخدم'
         )
         . table(['الاسم', 'البريد', 'الدور', '2FA', 'الحالة', ''], $list)

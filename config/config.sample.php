@@ -21,6 +21,7 @@ return [
     'force_https' => true,                          // false للتجربة المحلية فقط
     'queue'       => 'inline',                      // 'worker' للأحمال العالية (شغّل worker.php)
     'backup_dir'  => null,                          // مسار اختياري خارج مجلد الويب للنسخ الاحتياطي
+    'catalog'     => '',                         // رابط https أو مسار ملف للأسعار والمنتجات
     'mail' => [
         'driver'     => 'log',                      // 'brevo' أو 'smtp' أو 'mail' أو 'log'
         'from'       => 'support@example.com',
