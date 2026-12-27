@@ -4,7 +4,7 @@
  *  --------------------------------------------------------------
  *  File        : license.php
  *  Description : التحقق من الترخيص
- *  Version     : 2.1.0
+ *  Version     : 2.2.0
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
@@ -46,7 +46,7 @@ function license_refresh(string $key): array
 {
     $key = trim($key);
     $old = $_SERVER['HTTP_HOST'] ?? null;
-    $_SERVER['HTTP_HOST'] = license_domain(); // لا نعتمد على ترويسة يتحكم بها الزائر
+    $_SERVER['HTTP_HOST'] = license_domain();
     $r = license_client()->requestServer($key);
     if ($old === null) unset($_SERVER['HTTP_HOST']);
     else $_SERVER['HTTP_HOST'] = $old;

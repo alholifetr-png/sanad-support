@@ -4,12 +4,11 @@
  *  --------------------------------------------------------------
  *  File        : install.php
  *  Description : التثبيت والترقية
- *  Version     : 2.1.0
+ *  Version     : 2.2.0
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
  */
-// التثبيت أو الترقية:  php install.php admin@example.com
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
@@ -19,7 +18,7 @@ if (PHP_SAPI !== 'cli') {
 if (version_compare(PHP_VERSION, '8.1.0', '<')) {
     exit("يتطلب PHP 8.1 أو أحدث (الحالي: " . PHP_VERSION . ").\n");
 }
-foreach (['pdo', 'curl', 'mbstring', 'openssl', 'sodium', 'fileinfo', 'json'] as $ext) {
+foreach (['pdo', 'curl', 'mbstring', 'openssl', 'sodium', 'fileinfo', 'json', 'zip'] as $ext) {
     if (!extension_loaded($ext)) exit("الإضافة المطلوبة غير مفعّلة في PHP: $ext\n");
 }
 
@@ -35,8 +34,9 @@ if (!is_file($cfg)) {
     chmod($cfg, 0640);
     echo "تم إنشاء ملف الإعدادات: $cfg\n";
 }
-if (!is_dir(__DIR__ . '/storage')) mkdir(__DIR__ . '/storage', 0750, true);
-if (!is_dir(__DIR__ . '/storage/uploads')) mkdir(__DIR__ . '/storage/uploads', 0750, true);
+foreach (['storage', 'storage/uploads', 'storage/backups'] as $dir) {
+    if (!is_dir(__DIR__ . '/' . $dir)) mkdir(__DIR__ . '/' . $dir, 0750, true);
+}
 
 require __DIR__ . '/app/bootstrap.php';
 require __DIR__ . '/app/schema.php';

@@ -4,7 +4,7 @@
  *  --------------------------------------------------------------
  *  File        : config.sample.php
  *  Description : نموذج الإعدادات
- *  Version     : 2.1.0
+ *  Version     : 2.2.0
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
@@ -20,14 +20,16 @@ return [
     'db_pass'     => null,
     'force_https' => true,                          // false للتجربة المحلية فقط
     'queue'       => 'inline',                      // 'worker' للأحمال العالية (شغّل worker.php)
+    'backup_dir'  => null,                          // مسار اختياري خارج مجلد الويب للنسخ الاحتياطي
     'mail' => [
-        'driver'     => 'log',                      // 'smtp' أو 'mail'. ‏log يكتب في storage/mail.log
+        'driver'     => 'log',                      // 'brevo' أو 'smtp' أو 'mail' أو 'log'
         'from'       => 'support@example.com',
         'host'       => '',
         'port'       => 587,
         'encryption' => 'starttls',                 // أو 'tls' (منفذ 465)
         'username'   => '',
         'password'   => getenv('SMTP_PASSWORD') ?: '',
+        'brevo_key'  => getenv('BREVO_API_KEY') ?: '',
     ],
     'uploads' => [
         'max_bytes'   => 5 * 1024 * 1024,

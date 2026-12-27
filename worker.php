@@ -4,13 +4,11 @@
  *  --------------------------------------------------------------
  *  File        : worker.php
  *  Description : معالج طابور المهام في الخلفية
- *  Version     : 2.1.0
+ *  Version     : 2.2.0
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
  */
-// عامل الخلفية:  php worker.php          (خدمة دائمة، يخرج كل ساعة ليعيده systemd)
-//                 php worker.php --once   (من cron: يفرغ الطابور ثم يخرج)
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);

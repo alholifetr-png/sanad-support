@@ -4,12 +4,11 @@
  *  --------------------------------------------------------------
  *  File        : api.php
  *  Description : واجهة REST API
- *  Version     : 2.1.0
+ *  Version     : 2.2.0
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
  */
-// REST API. لا جلسات ولا Cookies: المصادقة بترويسة Authorization: Bearer (أو X-Api-Key).
 declare(strict_types=1);
 require __DIR__ . '/../app/bootstrap.php';
 
@@ -31,7 +30,6 @@ register_shutdown_function('flush_inline');
 function b64u(string $s): string { return rtrim(strtr(base64_encode($s), '+/', '-_'), '='); }
 function b64u_decode(string $s): string { return (string)base64_decode(strtr($s, '-_', '+/')); }
 
-/** توكن "payload.signature" بتوقيع HMAC ومدة انتهاء. */
 function read_signed(string $token, string $key): ?array
 {
     $parts = explode('.', $token);
@@ -52,7 +50,6 @@ $str = fn(string $k, int $max, ?array $from = null): string => is_string(($from 
 
 if (!license_valid()) out(503, ['error' => 'service unavailable']);
 
-/* ---------- جلسة الودجت ---------- */
 if ($route === 'session' && $method === 'POST') {
     if (!config('widget')['origins']) out(403, ['error' => 'widget disabled']);
     if (!rate_limit('wsession:' . client_ip(), 30, 900)) out(429, ['error' => 'too many requests']);
@@ -75,7 +72,6 @@ if ($route === 'session' && $method === 'POST') {
     out(200, ['token' => "$p." . hash_hmac('sha256', $p, session_key()), 'expires_in' => $ttl, 'is_guest' => (bool)$u['is_guest']]);
 }
 
-/* ---------- المصادقة ---------- */
 $auth   = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
 $token  = preg_match('/^Bearer\s+(\S+)$/i', $auth, $m) ? $m[1] : (string)($_SERVER['HTTP_X_API_KEY'] ?? '');
 $server = false;

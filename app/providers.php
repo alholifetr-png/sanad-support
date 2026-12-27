@@ -4,7 +4,7 @@
  *  --------------------------------------------------------------
  *  File        : providers.php
  *  Description : مزودو نماذج الذكاء
- *  Version     : 2.1.0
+ *  Version     : 2.2.0
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
@@ -28,7 +28,6 @@ function ai_key(string $p): string
     return $p === 'anthropic' ? (string)config('ai')['api_key'] : '';
 }
 
-/** النماذج المفعلة بصيغة provider:model */
 function ai_enabled(): array
 {
     return json_decode(setting('ai_models') ?: '[]', true) ?: [];
@@ -88,7 +87,6 @@ function ai_fetch_models(string $p, ?string &$error = null): array
     return array_values(preg_grep('~embed|whisper|tts|audio|image|imagen|veo|dall|moderation|guard|realtime|transcri~i', $ids, PREG_GREP_INVERT));
 }
 
-/** يقبل طلباً بصيغة Anthropic ويحوله لصيغة OpenAI لباقي المزودين. */
 function ai_call(array $payload): array
 {
     [$p, $model] = explode(':', $payload['model'], 2);
@@ -107,7 +105,7 @@ function ai_call(array $payload): array
             $msgs[] = $m;
             continue;
         }
-        $text = '';
+        $text  = '';
         $calls = [];
         foreach ($m['content'] as $b) {
             $b = (object)$b;

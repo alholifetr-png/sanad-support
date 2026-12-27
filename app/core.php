@@ -4,7 +4,7 @@
  *  --------------------------------------------------------------
  *  File        : core.php
  *  Description : الدوال الأساسية
- *  Version     : 2.1.0
+ *  Version     : 2.2.0
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
@@ -24,6 +24,7 @@ function config(?string $key = null): mixed
             'db_pass'     => null,
             'force_https' => true,
             'queue'       => 'inline',
+            'backup_dir'  => null,
             'mail'        => [],
             'uploads'     => [],
             'widget'      => [],
@@ -38,6 +39,7 @@ function config(?string $key = null): mixed
             'encryption' => 'starttls',
             'username'   => '',
             'password'   => '',
+            'brevo_key'  => '',
         ];
         $c['uploads'] += [
             'dir'         => null,
@@ -95,7 +97,7 @@ function format_body(string $text): string
     $safe = preg_replace('/`([^`\n]+)`/u', '<code class="inline-code">$1</code>', $safe) ?? $safe;
     $safe = preg_replace('/\*\*([^*\n]+)\*\*/u', '<strong>$1</strong>', $safe) ?? $safe;
     $safe = preg_replace_callback('#\bhttps?://[^\s<>"\']+#iu', function ($m) {
-        $url = rtrim($m[0], '.,;:!?)');
+        $url  = rtrim($m[0], '.,;:!?)');
         $tail = substr($m[0], strlen($url));
         return '<a href="' . $url . '" target="_blank" rel="noopener noreferrer">' . $url . '</a>' . $tail;
     }, $safe) ?? $safe;
@@ -111,7 +113,7 @@ function format_body(string $text): string
 function input(string $k, int $max = 5000, ?array $source = null): string
 {
     $src = $source ?? $_POST;
-    $v = $src[$k] ?? '';
+    $v   = $src[$k] ?? '';
     if (!is_string($v)) return '';
     return mb_substr(trim(str_replace("\0", '', $v)), 0, $max);
 }
@@ -220,14 +222,14 @@ function require_role(string ...$roles): array
 /* ---------- تشفير + TOTP (المصادقة الثنائية) ---------- */
 function app_key_bin(): string
 {
-    $k = (string)config('app_key');
+    $k   = (string)config('app_key');
     $bin = ctype_xdigit($k) && strlen($k) === 64 ? hex2bin($k) : false;
     return $bin !== false ? $bin : hash('sha256', $k, true);
 }
 function encrypt(string $plain): string
 {
     $iv = random_bytes(12);
-    $c = openssl_encrypt($plain, 'aes-256-gcm', app_key_bin(), OPENSSL_RAW_DATA, $iv, $tag);
+    $c  = openssl_encrypt($plain, 'aes-256-gcm', app_key_bin(), OPENSSL_RAW_DATA, $iv, $tag);
     return base64_encode($iv . $tag . $c);
 }
 function decrypt(string $data): string

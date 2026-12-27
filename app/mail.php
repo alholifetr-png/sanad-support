@@ -4,7 +4,7 @@
  *  --------------------------------------------------------------
  *  File        : mail.php
  *  Description : البريد والإشعارات (مع دعم Brevo API و SMTP)
- *  Version     : 2.1.1
+ *  Version     : 2.2.1
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
@@ -66,6 +66,7 @@ function deliver_mail(string $to, string $subject, string $body): void
         return;
     }
 
+    $m = brevo_route($m);
     if ($m['driver'] === 'brevo') {
         brevo_send($m, $from, $to, $subject, $body);
         return;
@@ -100,6 +101,29 @@ function deliver_mail(string $to, string $subject, string $body): void
     }
 }
 
+/**
+ * مفتاح Brevo نوعان: xkeysib- لواجهة API و xsmtpsib- لخادم SMTP.
+ * إن وُضع مفتاح SMTP في أي من الحقلين نرسل عبر smtp-relay بدلاً من الفشل.
+ */
+function brevo_route(array $m): array
+{
+    $key    = trim((string)($m['brevo_key'] ?? ''));
+    $isSmtp = str_starts_with($key, 'xsmtpsib-');
+    $relay  = strtolower(trim((string)($m['host'] ?? ''))) === 'smtp-relay.brevo.com';
+
+    if ($m['driver'] === 'brevo' && $isSmtp) {
+        if (trim((string)$m['username']) === '') {
+            throw new RuntimeException('هذا مفتاح SMTP: أدخل أيضاً SMTP Login (مثل xxxx@smtp-brevo.com) أو ضع مفتاح API يبدأ بـ xkeysib-.');
+        }
+        return ['driver' => 'smtp', 'host' => 'smtp-relay.brevo.com', 'port' => 587,
+                'encryption' => 'starttls', 'password' => $key] + $m;
+    }
+    if ($m['driver'] === 'smtp' && $relay && $isSmtp && !str_starts_with((string)$m['password'], 'xsmtpsib-')) {
+        $m['password'] = $key;
+    }
+    return $m;
+}
+
 function brevo_send(array $m, string $from, string $to, string $subject, string $body): void
 {
     $key = (string)($m['brevo_key'] ?? '');
@@ -132,14 +156,20 @@ function brevo_send(array $m, string $from, string $to, string $subject, string 
     $err  = curl_error($ch);
 
     if ($code >= 200 && $code < 300) return;
-    $j = is_string($res) ? json_decode($res, true) : null;
+    $j   = is_string($res) ? json_decode($res, true) : null;
     $msg = is_array($j) ? ($j['message'] ?? '') : '';
-    throw new RuntimeException('Brevo API: ' . ($msg ?: ($err ?: "HTTP $code")));
+    $hint = $code === 401
+        ? ' — تأكد أن المفتاح من تبويب API Keys (يبدأ بـ xkeysib-) وأنه فعّال، وأن IP الخادم غير محظور في Security ← Authorised IPs.'
+        : '';
+    throw new RuntimeException('Brevo API: ' . ($msg ?: ($err ?: "HTTP $code")) . $hint);
 }
 
 function smtp_send(array $m, string $from, string $to, string $data): void
 {
     $implicit = $m['encryption'] === 'tls';
+    foreach ([$m['host'], $m['username']] as $v) {
+        if (preg_match('/[\s]/', (string)$v)) throw new RuntimeException('SMTP: الخادم أو اسم المستخدم يحتوي مسافات.');
+    }
     $sock = @stream_socket_client(($implicit ? 'tls://' : 'tcp://') . $m['host'] . ':' . (int)$m['port'], $errno, $err, 10);
     if (!$sock) throw new RuntimeException("SMTP connect: $err");
     stream_set_timeout($sock, 15);
@@ -188,7 +218,6 @@ function app_link(string $query): string
     return rtrim((string)config('app_url'), '/') . '/index.php?' . $query;
 }
 
-/* ---------- الإشعارات: بلا محتوى التذكرة، رابط فقط ---------- */
 function notify_customer(int $ticketId): void
 {
     $u = row('SELECT u.email, u.is_guest, u.active FROM tickets t JOIN users u ON u.id = t.user_id WHERE t.id = ?', [$ticketId]);

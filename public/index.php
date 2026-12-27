@@ -4,7 +4,7 @@
  *  --------------------------------------------------------------
  *  File        : index.php
  *  Description : الواجهة ولوحة التحكم
- *  Version     : 2.1.1
+ *  Version     : 2.2.1
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
@@ -201,7 +201,7 @@ case 'tickets':
     $status  = input('status', 20, $_GET);
     $search  = input('q', 100, $_GET);
     $prio    = input('priority', 20, $_GET);
-    $pageNo  = max(1, (int)($_GET['page'] ?? 1));
+    $pageNo  = min(100000, max(1, (int)($_GET['page'] ?? 1)));
     $perPage = 25;
     $offset  = ($pageNo - 1) * $perPage;
 
@@ -499,6 +499,7 @@ case 'dashboard':
     $failedJobs  = $n("jobs WHERE status = 'failed'");
     $mc = mail_config();
     $health = '<div class="card"><h3>حالة النظام</h3><ul class="health-list">'
+        . '<li>إصدار السكربت: <strong>v' . e(APP_VERSION) . '</strong> (<a href="?p=updates">فحص التحديثات</a>)</li>'
         . '<li>الترخيص: ' . (license_valid() ? '<strong>سارٍ ✔</strong>' : '<strong>غير مفعّل ✘</strong>') . '</li>'
         . '<li>نماذج الذكاء المفعّلة: <strong>' . count(ai_enabled()) . '</strong></li>'
         . '<li>وضع الطابور: <strong>' . e((string)config('queue')) . '</strong> (قيد الانتظار: ' . $pendingJobs . ' · فاشلة: ' . $failedJobs . ')</li>'
@@ -577,7 +578,9 @@ case 'mail':
                 try {
                     send_test_mail($to);
                     audit('mail.test', "ok $to");
-                    flash("تم إرسال رسالة الاختبار إلى $to بنجاح ✔");
+                    flash(mail_config()['driver'] === 'log'
+                        ? 'طريقة الإرسال «سجل محلي»: كُتبت الرسالة في storage/mail.log ولم تُرسل فعلياً.'
+                        : "قبِل خادم البريد رسالة الاختبار إلى $to ✔");
                 } catch (Throwable $ex) {
                     audit('mail.test', 'fail ' . $ex->getMessage());
                     flash('فشل الإرسال: ' . $ex->getMessage(), 'error');
@@ -598,14 +601,20 @@ case 'mail':
             redirect('?p=mail');
         }
 
+        $bk = input('brevo_key', 300);
+        if ($bk !== '' && !preg_match('/^(xkeysib|xsmtpsib)-[A-Za-z0-9-]+$/', $bk)) {
+            flash('مفتاح Brevo غير صالح: يجب أن يبدأ بـ xkeysib- (API) أو xsmtpsib- (SMTP). لم تُحفظ الإعدادات.', 'error');
+            redirect('?p=mail');
+        }
+
         set_setting('mail_driver', $driver);
         set_setting('mail_from', $from);
         set_setting('mail_host', input('host', 190));
         set_setting('mail_port', (string)$port);
         set_setting('mail_encryption', $enc);
         set_setting('mail_username', input('username', 190));
-        if ($pw = input('password', 300)) set_setting('mail_password', encrypt($pw));
-        if ($bk = input('brevo_key', 300)) set_setting('mail_brevo_key', encrypt($bk));
+        if ($pw = input('smtp_password', 300)) set_setting('mail_password', encrypt($pw));
+        if ($bk !== '') set_setting('mail_brevo_key', encrypt($bk));
         audit('mail.settings', $driver);
         flash('تم حفظ إعدادات البريد بنجاح.');
         redirect('?p=mail');
@@ -645,7 +654,7 @@ case 'mail':
         . "<label><span>التشفير</span><select name=\"encryption\">$encOpts</select></label>"
         . '</div>'
         . field('اسم المستخدم (SMTP Login)', 'username', 'text', (string)$mc['username'], false, 'xxxx@smtp-brevo.com')
-        . field('كلمة مرور SMTP (SMTP Key — اتركها فارغة للإبقاء)', 'password', 'password', '', false)
+        . field('كلمة مرور SMTP (SMTP Key — اتركها فارغة للإبقاء)', 'smtp_password', 'password', '', false)
         . '</fieldset>';
 
     $me = user();
@@ -658,6 +667,163 @@ case 'mail':
 
     render('إعدادات البريد الإلكتروني', $guide . form('?p=mail', $formInner, 'حفظ إعدادات البريد') . $testForm);
     break;
+
+case 'updates':
+    require_role('admin');
+    if ($post) {
+        $do = input('do', 20);
+        try {
+            if ($do === 'gh_save') {
+                $repo = input('github_repo', 150);
+                if (!preg_match('#^[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+$#', $repo)) {
+                    throw new RuntimeException('اسم المستودع يجب أن يكون بصيغة username/repo');
+                }
+                set_setting('github_repo', $repo);
+                if ($tk = input('github_token', 300)) set_setting('github_token', encrypt($tk));
+                elseif (!empty($_POST['clear_token'])) set_setting('github_token', '');
+                set_setting('update_cache', '');
+                audit('updates.config', $repo);
+                flash('تم حفظ إعدادات مستودع GitHub.');
+            } elseif ($do === 'gh_check') {
+                $r = github_check_update(true);
+                if (empty($r['ok'])) flash((string)$r['error'], 'error');
+                elseif (!empty($r['has_update'])) flash('يتوفر إصدار جديد: v' . $r['latest']);
+                else flash('أنت على أحدث إصدار متوفر (v' . APP_VERSION . ').');
+            } elseif ($do === 'gh_install') {
+                $newVer = install_github_update();
+                audit('updates.github', "to $newVer");
+                flash("تم التحديث بنجاح إلى الإصدار v$newVer ✔");
+            } elseif ($do === 'manual_upload') {
+                $zf = $_FILES['zip'] ?? null;
+                if (!$zf || ($zf['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($zf['tmp_name'])) {
+                    throw new RuntimeException('اختر ملف تحديث بصيغة .zip أولاً.');
+                }
+                $sigBytes = null;
+                $sf = $_FILES['sig'] ?? null;
+                if ($sf && ($sf['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && is_uploaded_file($sf['tmp_name'])) {
+                    $sigBytes = (string)file_get_contents($sf['tmp_name']);
+                }
+                apply_update_zip($zf['tmp_name'], $sigBytes);
+                audit('updates.manual', (string)($zf['name'] ?? 'upload.zip'));
+                flash('تم رفع وتثبيت التحديث بنجاح ✔');
+            } elseif ($do === 'backup_create') {
+                $bName = create_backup('manual');
+                audit('backup.create', $bName);
+                flash("تم إنشاء النسخة الاحتياطية: $bName");
+            } elseif ($do === 'backup_restore') {
+                $bName = input('file', 120);
+                restore_backup($bName);
+                audit('backup.restore', $bName);
+                flash("تم استرجاع النسخة الاحتياطية $bName بنجاح.");
+            } elseif ($do === 'backup_delete') {
+                $path = safe_backup_path(input('file', 120));
+                @unlink($path);
+                audit('backup.delete', basename($path));
+                flash('تم حذف النسخة الاحتياطية.');
+            }
+        } catch (Throwable $ex) {
+            audit('updates.error', $ex->getMessage());
+            flash($ex->getMessage(), 'error');
+        }
+        redirect('?p=updates');
+    }
+
+    $uc    = update_config();
+    $check = github_check_update(false);
+    $sigOn = $uc['public_key'] !== '';
+
+    $warnBox = backup_dir_exposed()
+        ? '<div class="alert-warn"><strong>تنبيه أمني:</strong> مجلد النسخ الاحتياطية موجود داخل مجلد الويب (<code>public/</code>). يُنصح بضبط <code>backup_dir</code> في <code>config/config.php</code> إلى مسار خارج مجلد الويب.</div>'
+        : '<div class="alert-note"><strong>الأمان والنسخ الاحتياطي:</strong> تُحفظ النسخ الاحتياطية في <code>storage/backups/</code> خارج مجلد الويب (<code>public/</code>) مع ملف <code>.htaccess</code> للحماية الإضافية.</div>';
+
+    $statusHtml = '';
+    if (!empty($check['ok'])) {
+        if (!empty($check['has_update'])) {
+            $statusHtml = '<div class="alert-update"><strong>يتوفر إصدار جديد: v' . e($check['latest']) . '</strong>'
+                . ($check['notes'] ? '<p class="release-notes">' . nl2br(e($check['notes'])) . '</p>' : '')
+                . '<form method="post" action="?p=updates" class="mt-sm">' . csrf_field()
+                . '<input type="hidden" name="do" value="gh_install">'
+                . '<button type="submit">⬇ تنزيل وتثبيت v' . e($check['latest']) . '</button></form></div>';
+        } else {
+            $statusHtml = '<div class="alert-ok">✔ أنت على أحدث إصدار متوفر (v' . e(APP_VERSION) . ').</div>';
+        }
+    } else {
+        $statusHtml = '<div class="alert-warn">' . e((string)($check['error'] ?? 'اضغط فحص التحديثات للاتصال بـ GitHub.')) . '</div>';
+    }
+
+    $ghCard = '<section class="card update-card">'
+        . '<div class="card-head-row"><h2>سَنَد — التحديث عبر GitHub</h2><span class="badge badge-ok">● v' . e(APP_VERSION) . '</span></div>'
+        . '<p class="muted">المستودع: <code class="inline-code">' . e($uc['repo']) . '</code> · التوقيع الرقمي: '
+        . ($sigOn ? '<strong class="text-ok">مفعّل (Ed25519)</strong>' : '<strong>غير مضبوط</strong>') . '</p>'
+        . $warnBox
+        . $statusHtml
+        . '<form method="post" action="?p=updates" class="mt-sm">' . csrf_field()
+        . '<input type="hidden" name="do" value="gh_check">'
+        . '<button type="submit" class="btn-outline">↻ فحص التحديثات الآن</button></form>'
+        . '<details class="mt-md"><summary class="muted">▸ خيار للمستودعات الخاصة وتغيير المستودع (GitHub Token)</summary>'
+        . form(
+            '?p=updates',
+            '<input type="hidden" name="do" value="gh_save">'
+            . field('اسم مستودع GitHub (owner/repo)', 'github_repo', 'text', $uc['repo'])
+            . field('GitHub Token (اختياري للمستودعات الخاصة)', 'github_token', 'password', '', false, $uc['token'] !== '' ? 'محفوظ ✓ — اتركه فارغاً للإبقاء' : 'ghp_...')
+            . ($uc['token'] !== '' ? '<label class="inline"><input type="checkbox" name="clear_token" value="1"> مسح التوكن المحفوظ</label>' : ''),
+            'حفظ إعدادات GitHub',
+            'inner-form'
+        )
+        . '</details></section>';
+
+    $manualCard = '<section class="card update-card">'
+        . '<h2>التحديث اليدوي (رفع ملف ZIP)</h2>'
+        . '<p class="muted">ارفع ملف التحديث بصيغة <code>.zip</code> مباشرة. سيتم تلقائياً أخذ نسخة احتياطية كاملة للملفات وقاعدة البيانات قبل الاستبدال، واسترجاع كل شيء فوراً إذا حدث أي خطأ، مع الحفاظ على <code>config/config.php</code> ومجلد <code>storage/</code>.</p>'
+        . form(
+            '?p=updates',
+            '<input type="hidden" name="do" value="manual_upload">'
+            . '<label><span>ملف التحديث (ZIP)</span><input type="file" name="zip" accept=".zip" required></label>'
+            . '<label><span>ملف التوقيع الرقمي (.sig) ' . ($sigOn ? '<small class="muted">(مطلوب لوجود مفتاح Ed25519)</small>' : '<small class="muted">(اختياري)</small>') . '</span>'
+            . '<input type="file" name="sig" accept=".sig"' . ($sigOn ? ' required' : '') . '></label>'
+            . '<div class="form-actions"><button type="submit" class="btn-gold">↑ رفع وتثبيت التحديث</button></div>',
+            '',
+            'inner-form'
+        )
+        . '</section>';
+
+    $backups = list_backups();
+    $bRows = array_map(function ($b) {
+        $dl = '<a class="btn-outline" href="?p=backup_dl&amp;file=' . rawurlencode($b['name']) . '">تنزيل</a>';
+        $rs = '<form method="post" action="?p=updates" class="inline-actions">' . csrf_field()
+            . '<input type="hidden" name="file" value="' . e($b['name']) . '">'
+            . '<button name="do" value="backup_restore" class="btn-outline">استرجاع</button>'
+            . '<button name="do" value="backup_delete" class="btn-danger">حذف</button></form>';
+        return [
+            '<code class="inline-code">' . e($b['name']) . '</code>',
+            number_format($b['size'] / 1024, 1) . ' KB',
+            gmdate('Y-m-d H:i', $b['mtime']) . ' UTC',
+            '<div class="inline-actions">' . $dl . $rs . '</div>',
+        ];
+    }, $backups);
+
+    $backupCard = '<div class="card card-head-row"><div><h3>النسخ الاحتياطي للنظام وقاعدة البيانات</h3><p class="muted">يتم حفظ حتى 15 نسخة احتياطية حديثة تلقائياً.</p></div>'
+        . '<form method="post" action="?p=updates">' . csrf_field()
+        . '<input type="hidden" name="do" value="backup_create">'
+        . '<button type="submit">＋ إنشاء نسخة احتياطية الآن</button></form></div>'
+        . table(['ملف النسخة', 'الحجم', 'التاريخ', 'إجراءات'], $bRows, 'لا توجد نسخ احتياطية محفوظة بعد.');
+
+    render('التحديثات والنسخ الاحتياطي', '<div class="updates-grid">' . $ghCard . $manualCard . '</div>' . $backupCard);
+    break;
+
+case 'backup_dl':
+    require_role('admin');
+    try {
+        $path = safe_backup_path(input('file', 120, $_GET));
+    } catch (Throwable) {
+        abort(404, 'النسخة غير موجودة.');
+    }
+    header('Content-Type: application/zip');
+    header('Content-Length: ' . filesize($path));
+    header('Content-Disposition: attachment; filename="' . basename($path) . '"');
+    header('X-Content-Type-Options: nosniff');
+    readfile($path);
+    exit;
 
 case 'model':
     $me = require_role();
@@ -684,7 +850,7 @@ case 'license':
             flash('أدخل مفتاح الترخيص أولاً.', 'error');
             redirect('?p=license');
         }
-        $r = license_refresh($key);
+        $r  = license_refresh($key);
         $ok = !empty($r['ok']) && license_valid();
         flash(
             $ok ? 'تم تفعيل الترخيص والتحقق منه بنجاح.' : 'تعذر التفعيل: ' . (is_string($r['error'] ?? null) ? mb_substr($r['error'], 0, 200) : 'الترخيص غير صالح لهذا النطاق.'),
@@ -990,9 +1156,14 @@ case 'account':
     );
     if (!$u['totp_enc']) {
         $_SESSION['totp_new'] ??= totp_secret();
+        $issuer = rawurlencode((string)config('app_name'));
+        $label  = rawurlencode((string)config('app_name') . ':' . $u['email']);
+        $otpUri = 'otpauth://totp/' . $label . '?secret=' . $_SESSION['totp_new'] . '&issuer=' . $issuer;
         $html .= form(
             '?p=account',
-            '<input type="hidden" name="do" value="totp"><p>أضف هذا المفتاح السري يدوياً في تطبيق المصادقة (Google Authenticator / Authy):</p>'
+            '<input type="hidden" name="do" value="totp">'
+            . '<p>امسح الباركود بتطبيق المصادقة (Google Authenticator / Authy) أو أضف المفتاح يدوياً:</p>'
+            . '<div class="qr-wrap"><div id="totpQr" class="qr-box" data-uri="' . e($otpUri) . '"></div></div>'
             . '<code dir="ltr">' . e($_SESSION['totp_new']) . '</code>'
             . field('كلمة المرور الحالية', 'current', 'password')
             . field('الرمز المكوّن من 6 أرقام', 'code'),

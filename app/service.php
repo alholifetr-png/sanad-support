@@ -4,16 +4,13 @@
  *  --------------------------------------------------------------
  *  File        : service.php
  *  Description : خدمات التذاكر
- *  Version     : 2.1.0
+ *  Version     : 2.2.0
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
  */
 declare(strict_types=1);
 
-/* عمليات التذاكر المشتركة بين الموقع وREST API */
-
-/** يطلب رد المساعد: في الخلفية أو فوراً حسب الإعداد */
 function request_answer(int $ticketId): void
 {
     if (queued()) {

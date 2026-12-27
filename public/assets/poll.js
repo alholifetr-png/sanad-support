@@ -2,8 +2,8 @@
  *  Sanad | سَنَد
  *  --------------------------------------------------------------
  *  File        : poll.js
- *  Description : تحديث المحادثة التلقائي وتفاعل اللوحة
- *  Version     : 2.1.0
+ *  Description : تحديث المحادثة التلقائي وتفاعل اللوحة ورسم باركود 2FA
+ *  Version     : 2.2.1
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
@@ -11,7 +11,6 @@
 (function () {
   'use strict';
 
-  // قائمة الجوال الجانبية
   var toggle = document.getElementById('menuToggle');
   var nav = document.getElementById('sideNav');
   if (toggle && nav) {
@@ -20,7 +19,36 @@
     });
   }
 
-  // إرسال الرد باختصار Ctrl+Enter
+  // رسم باركود المصادقة الثنائية محلياً على Canvas
+  var qrBox = document.getElementById('totpQr');
+  if (qrBox && typeof window.qrcode === 'function') {
+    var uri = qrBox.getAttribute('data-uri') || '';
+    if (uri) {
+      var qr = window.qrcode(0, 'M');
+      qr.addData(uri);
+      qr.make();
+      var count = qr.getModuleCount();
+      var scale = 5;
+      var pad = 16;
+      var size = count * scale + pad * 2;
+      var canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      var ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, size, size);
+      ctx.fillStyle = '#000000';
+      for (var r = 0; r < count; r++) {
+        for (var c = 0; c < count; c++) {
+          if (qr.isDark(r, c)) {
+            ctx.fillRect(pad + c * scale, pad + r * scale, scale, scale);
+          }
+        }
+      }
+      qrBox.appendChild(canvas);
+    }
+  }
+
   document.querySelectorAll('textarea').forEach(function (ta) {
     ta.addEventListener('keydown', function (e) {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && ta.form) {
@@ -29,7 +57,6 @@
     });
   });
 
-  // استطلاع رد المساعد الذكي في الخلفية
   var box = document.querySelector('[data-poll]');
   if (!box) return;
 

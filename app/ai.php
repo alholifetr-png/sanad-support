@@ -4,14 +4,12 @@
  *  --------------------------------------------------------------
  *  File        : ai.php
  *  Description : ردود الذكاء الاصطناعي
- *  Version     : 2.1.0
+ *  Version     : 2.2.0
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
  */
 declare(strict_types=1);
-
-/* المساعد الذكي: حلقة أدوات. كل الصلاحيات تُفرض هنا في الخادم وليست في التعليمات. */
 
 function add_message(int $ticket, ?int $userId, string $kind, string $body): int
 {
@@ -41,7 +39,6 @@ function cancel_confirmations(int $ticket): void
     q("UPDATE confirmations SET status = 'cancelled' WHERE ticket_id = ? AND status = 'pending'", [$ticket]);
 }
 
-/** تأكيد واحد معلق لكل (تذكرة، إجراء، معاملات)، ولا يُعاد ما نُفذ سابقاً */
 function request_confirmation(int $ticket, array $action, array $args): string
 {
     $json = json_encode(clean_params($action, $args), JSON_UNESCAPED_UNICODE);
@@ -104,7 +101,6 @@ function ai_tools(bool $guest = false): array
     return $tools;
 }
 
-/** يمنع SSRF: https فقط وإلى عناوين عامة، مع تثبيت العنوان المفحوص */
 function safe_target(string $url): ?array
 {
     $p = parse_url($url);
@@ -117,7 +113,6 @@ function safe_target(string $url): ?array
     return $ips ? [$p['host'], (int)($p['port'] ?? 443), $ips[0]] : null;
 }
 
-/** المعاملات المعلنة فقط: ما يراه العميل عند التأكيد هو ما يُرسل بالضبط */
 function clean_params(array $action, array $args): array
 {
     $clean = [];
@@ -127,7 +122,6 @@ function clean_params(array $action, array $args): array
     return $clean;
 }
 
-/** ينفذ إجراءً خارجياً. هوية العميل يضيفها الخادم ولا يتحكم بها النموذج. */
 function run_action(array $action, array $args, array $customer, int $ticketId, ?string $requestId = null): string
 {
     $target = safe_target($action['url']);
@@ -186,7 +180,6 @@ function system_prompt(): string
     return $base;
 }
 
-/** يُستدعى بعد كل رسالة من العميل. يعيد false إن كان رد آخر يعمل على التذكرة. */
 function ai_reply(int $ticketId, int $depth = 0): bool
 {
     if (q('UPDATE tickets SET ai_lock = ? WHERE id = ? AND ai_lock < ?', [time() + 300, $ticketId, time()])->rowCount() !== 1) {

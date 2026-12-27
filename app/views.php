@@ -4,7 +4,7 @@
  *  --------------------------------------------------------------
  *  File        : views.php
  *  Description : القوالب والعناصر المرئية
- *  Version     : 2.1.1
+ *  Version     : 2.2.1
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
@@ -37,6 +37,7 @@ function render(string $title, string $body, string $subtitle = ''): void
                 'mail'    => 'إعدادات البريد',
                 'api'     => 'API والودجت',
                 'jobs'    => 'مهام الخلفية',
+                'updates' => 'التحديثات والنسخ',
                 'license' => 'الترخيص',
                 'audit'   => 'سجل التدقيق',
             ];
@@ -45,7 +46,7 @@ function render(string $title, string $body, string $subtitle = ''): void
         }
         $links += ['account' => 'حسابي'];
 
-        $escCount = 0;
+        $escCount  = 0;
         $failCount = 0;
         if ($u['role'] !== 'customer') {
             $escCount = (int)row("SELECT COUNT(*) n FROM tickets WHERE status = 'escalated'")['n'];
@@ -62,7 +63,7 @@ function render(string $title, string $body, string $subtitle = ''): void
             $nav .= "<a href=\"?p=$p\"$cls><span>$l</span>$cnt</a>";
         }
         $roleAr = ['admin' => 'مدير', 'agent' => 'موظف دعم', 'customer' => 'عميل'][$u['role']] ?? $u['role'];
-        $nav .= '<div class="user-box"><strong>' . e($u['name']) . '</strong><small>' . e($roleAr) . '</small></div>';
+        $nav .= '<div class="user-box"><strong>' . e($u['name']) . '</strong><small>' . e($roleAr) . ' · v' . e(APP_VERSION) . '</small></div>';
         $nav .= '<form method="post" action="?p=logout">' . csrf_field() . '<button class="link logout-btn">تسجيل الخروج</button></form>';
     }
 
@@ -78,10 +79,11 @@ function render(string $title, string $body, string $subtitle = ''): void
     $headClass = $u ? 'side' : 'top';
     $toggleBtn = $u ? '<button type="button" class="menu-toggle" id="menuToggle" aria-label="القائمة">☰</button>' : '';
     $subHtml   = $subtitle !== '' ? '<p class="subtitle">' . e($subtitle) . '</p>' : '';
+    $qrScript  = $cur === 'account' ? '<script src="assets/qrcode.min.js" defer></script>' : '';
 
     echo '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         . '<title>' . e($title) . ' — ' . e(config('app_name')) . '</title>'
-        . '<link rel="stylesheet" href="assets/style.css"><script src="assets/poll.js" defer></script></head><body>'
+        . '<link rel="stylesheet" href="assets/style.css">' . $qrScript . '<script src="assets/poll.js" defer></script></head><body>'
         . "<header class=\"$headClass\"><div class=\"brand\"><strong>" . e(config('app_name')) . "</strong>$toggleBtn</div><nav id=\"sideNav\">$nav</nav></header>"
         . "<main><div class=\"page-head\"><h1>" . e($title) . "</h1>$subHtml</div>$flashHtml$body</main></body></html>";
 }
@@ -99,6 +101,12 @@ function field(string $label, string $name, string $type = 'text', string $value
 {
     $r = $req ? ' required' : '';
     $ph = $placeholder !== '' ? ' placeholder="' . e($placeholder) . '"' : '';
+    // يمنع المتصفح من تعبئة كلمة مرور المدير داخل حقول المفاتيح
+    if (preg_match('/^(brevo_key|smtp_password|github_token|secret|key(_[a-z]+)?)$/', $name)) {
+        $ph .= ' autocomplete="new-password"';
+    } elseif ($name === 'username') {
+        $ph .= ' autocomplete="off"';
+    }
     $input = $type === 'textarea'
         ? "<textarea name=\"$name\" rows=\"5\" maxlength=\"10000\"$ph$r>" . e($value) . '</textarea>'
         : "<input type=\"$type\" name=\"$name\" value=\"" . e($value) . "\"$ph$r>";

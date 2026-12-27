@@ -3,7 +3,7 @@
  *  --------------------------------------------------------------
  *  File        : style.css
  *  Description : تنسيق اللوحة والواجهة
- *  Version     : 2.1.0
+ *  Version     : 2.2.1
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
@@ -20,8 +20,11 @@
   --ok-text: #13794b;
   --err-bg: #fdecec;
   --err-text: #b42318;
-  --warn-bg: #fff4e5;
-  --warn-text: #b54708;
+  --warn-bg: #fff6e5;
+  --warn-text: #945200;
+  --warn-line: #f5d393;
+  --gold: #d5ab4e;
+  --gold-hover: #c39839;
   --shadow: 0 2px 10px rgba(20, 30, 60, 0.05);
 }
 
@@ -38,8 +41,9 @@
     --ok-text: #6ee7b7;
     --err-bg: #36181a;
     --err-text: #fca5a5;
-    --warn-bg: #362511;
+    --warn-bg: #332510;
     --warn-text: #fcd34d;
+    --warn-line: #66491a;
     --shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
   }
 }
@@ -141,7 +145,7 @@ header.side nav a.active {
 
 /* Main */
 main {
-  max-width: 1060px;
+  max-width: 1120px;
   margin: auto;
   padding: 1.25rem;
 }
@@ -155,7 +159,7 @@ main {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 12px;
-  padding: 1.1rem;
+  padding: 1.15rem;
   margin-bottom: 1rem;
   box-shadow: var(--shadow);
 }
@@ -170,6 +174,28 @@ main {
 .empty-state { text-align: center; color: var(--muted); padding: 2rem; }
 .muted { color: var(--muted); }
 .text-err { color: var(--err-text); }
+.text-ok { color: var(--ok-text); }
+.mt-sm { margin-top: .7rem; }
+.mt-md { margin-top: 1rem; }
+
+/* QR Code 2FA */
+.qr-wrap {
+  display: flex;
+  justify-content: center;
+  margin: .85rem 0;
+}
+.qr-box {
+  background: #ffffff;
+  padding: .45rem;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  line-height: 0;
+}
+.qr-box canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
 
 /* Forms */
 label { display: block; margin-bottom: .9rem; }
@@ -216,10 +242,42 @@ button:hover { background: var(--accent-hover); }
 .btn-outline:hover { background: var(--bg); text-decoration: none; }
 .btn-danger { background: #d92d20; color: #fff; }
 .btn-danger:hover { background: #b42318; }
+.btn-gold { background: var(--gold); color: #1b2232; }
+.btn-gold:hover { background: var(--gold-hover); }
 button.link { background: none; color: var(--accent); padding: .35rem 0; font-weight: 500; }
 
 .form-actions, .inline-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 .row-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .8rem; }
+
+/* Updates & Backups */
+.updates-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.update-card { margin-bottom: 0; display: flex; flex-direction: column; }
+.card-head-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .8rem;
+  flex-wrap: wrap;
+}
+.card-head-row h2, .card-head-row h3 { margin: 0; font-size: 1.15rem; }
+.update-card > h2 { margin: 0 0 .5rem; font-size: 1.15rem; }
+
+.alert-ok, .alert-warn, .alert-note, .alert-update {
+  border-radius: 10px;
+  padding: .75rem .95rem;
+  margin: .65rem 0;
+  font-size: .92rem;
+}
+.alert-ok { background: var(--ok-bg); color: var(--ok-text); border: 1px solid transparent; }
+.alert-warn { background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-line); }
+.alert-note { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+.alert-update { background: #eef3ff; color: #1b2232; border: 1px solid #c5d4ff; }
+.release-notes { margin: .4rem 0 0; font-size: .88rem; }
 
 /* Filter & Tabs */
 .tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .9rem; }

@@ -4,14 +4,12 @@
  *  --------------------------------------------------------------
  *  File        : auth.php
  *  Description : الدخول والصلاحيات
- *  Version     : 2.1.0
+ *  Version     : 2.2.0
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
  */
 declare(strict_types=1);
-
-/* رموز تأكيد البريد والاستعادة: عشوائية، مخزنة مُجزّأة، تُستخدم مرة، ولها مدة */
 
 function issue_token(int $userId, string $purpose, int $ttl): string
 {
@@ -59,10 +57,6 @@ function send_reset(string $email): void
     );
 }
 
-/**
- * حساب عميل أكد هويته نظام موثوق (مفتاح API أو توقيع الودجت).
- * لا يمنح أبداً وصولاً لحساب موظف أو مدير.
- */
 function trusted_customer(string $email, string $name): ?array
 {
     $email = mb_strtolower(trim($email));

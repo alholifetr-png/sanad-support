@@ -4,7 +4,7 @@
  *  --------------------------------------------------------------
  *  File        : schema.php
  *  Description : قاعدة البيانات
- *  Version     : 2.1.0
+ *  Version     : 2.2.0
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
@@ -46,15 +46,15 @@ function migrate(): void
     if (!$has('tickets', 'assigned_to')) db()->exec('ALTER TABLE tickets ADD COLUMN assigned_to INT');
 
     $indexes = [
-        'tickets_user'    => 'tickets (user_id)',
-        'tickets_status'  => 'tickets (status, updated_at)',
-        'tickets_assign'  => 'tickets (assigned_to)',
-        'msg_ticket'      => 'messages (ticket_id)',
-        'rate_bucket'     => 'rate_hits (bucket)',
-        'rate_exp'        => 'rate_hits (expires_at)',
-        'jobs_due'        => 'jobs (status, available_at)',
-        'att_ticket'      => 'attachments (ticket_id)',
-        'audit_created'   => 'audit_log (id)',
+        'tickets_user'   => 'tickets (user_id)',
+        'tickets_status' => 'tickets (status, updated_at)',
+        'tickets_assign' => 'tickets (assigned_to)',
+        'msg_ticket'     => 'messages (ticket_id)',
+        'rate_bucket'    => 'rate_hits (bucket)',
+        'rate_exp'       => 'rate_hits (expires_at)',
+        'jobs_due'       => 'jobs (status, available_at)',
+        'att_ticket'     => 'attachments (ticket_id)',
+        'audit_created'  => 'audit_log (id)',
     ];
     foreach ($indexes as $n => $on) {
         try { db()->exec("CREATE INDEX $n ON $on"); } catch (PDOException) { /* موجود */ }

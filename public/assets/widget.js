@@ -3,7 +3,7 @@
  *  --------------------------------------------------------------
  *  File        : widget.js
  *  Description : سكربت تضمين الودجت في مواقع العملاء
- *  Version     : 2.1.0
+ *  Version     : 2.2.0
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
@@ -91,12 +91,11 @@
     }
   });
 
-  document.addEventListener('DOMContentLoaded', function () {
-    document.body.appendChild(box);
-    document.body.appendChild(btn);
-  });
-  if (document.readyState !== 'loading' && document.body) {
+  function mount() {
+    if (box.parentNode) return;
     document.body.appendChild(box);
     document.body.appendChild(btn);
   }
+  document.addEventListener('DOMContentLoaded', mount);
+  if (document.readyState !== 'loading' && document.body) mount();
 })();

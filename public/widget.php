@@ -4,12 +4,11 @@
  *  --------------------------------------------------------------
  *  File        : widget.php
  *  Description : صفحة الودجت
- *  Version     : 2.1.0
+ *  Version     : 2.2.0
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
  */
-// صفحة الودجت داخل iframe. تعتمد على REST API ولا تستخدم Cookies.
 declare(strict_types=1);
 require __DIR__ . '/../app/bootstrap.php';
 ini_set('display_errors', '0');

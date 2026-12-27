@@ -4,7 +4,7 @@
  *  --------------------------------------------------------------
  *  File        : files.php
  *  Description : المرفقات
- *  Version     : 2.1.0
+ *  Version     : 2.2.0
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
@@ -27,7 +27,6 @@ function upload_dir(): string
     return $d;
 }
 
-/** يفحص $_FILES['files'] كلها قبل أي كتابة. يعيد [الملفات، رسالة الخطأ] */
 function read_uploads(int $userId): array
 {
     $f = $_FILES['files'] ?? null;
@@ -80,7 +79,6 @@ function save_uploads(array $files, int $ticketId, int $messageId): void
     }
 }
 
-/** مرفقات التذكرة مجمعة حسب الرسالة. */
 function ticket_files(int $ticketId): array
 {
     $by = [];
@@ -90,7 +88,6 @@ function ticket_files(int $ticketId): array
     return $by;
 }
 
-/** $customerId = null لأي تذكرة. $notes: هل يُسمح بمرفقات الملاحظات الداخلية */
 function send_attachment(int $id, ?int $customerId, bool $notes): bool
 {
     $a = row(

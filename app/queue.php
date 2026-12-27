@@ -4,14 +4,12 @@
  *  --------------------------------------------------------------
  *  File        : queue.php
  *  Description : طابور المهام
- *  Version     : 2.1.0
+ *  Version     : 2.2.0
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
  */
 declare(strict_types=1);
-
-/* طابور في قاعدة البيانات. queue=worker: يعالجه worker.php. queue=inline: يعالج داخل الطلب. */
 
 function queued(): bool { return config('queue') === 'worker'; }
 
@@ -63,7 +61,6 @@ function run_job(array $job): void
     }
 }
 
-/** ينفذ مهمة واحدة. مهام الذكاء تنتظر ترخيصاً سارياً، والبريد يعمل دائماً. */
 function work_one(array $types = ['mail', 'ai']): bool
 {
     if (in_array('ai', $types, true) && !license_valid()) {
@@ -74,7 +71,6 @@ function work_one(array $types = ['mail', 'ai']): bool
     return true;
 }
 
-/** وضع inline: يرسل البريد بعد إنهاء الاستجابة حتى لا يكشف التوقيت وجود الحساب */
 function flush_inline(): void
 {
     if (queued()) return;
