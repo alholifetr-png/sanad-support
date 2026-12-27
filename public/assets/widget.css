@@ -120,3 +120,12 @@ button {
   cursor: pointer;
 }
 button:disabled { opacity: .6; cursor: wait; }
+/* ===== مظهر 2.3.0 ===== */
+body{font-family:"SF Arabic","Geeza Pro","Segoe UI","Noto Sans Arabic",Tahoma,sans-serif}
+header{background:#10343a;color:#fff}
+.msg{border-radius:16px;overflow-wrap:anywhere}
+.msg.customer{border-start-start-radius:4px}
+.msg.ai,.msg.agent{border-start-end-radius:4px}
+form button,.btn-yes{background:#0f6e68;color:#fff;border-radius:8px}
+input[type=text],textarea{border-radius:8px}
+button:focus-visible{outline:3px solid #e0a030}

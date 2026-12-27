@@ -83,7 +83,7 @@ function render(string $title, string $body, string $subtitle = ''): void
 
     echo '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         . '<title>' . e($title) . ' — ' . e(config('app_name')) . '</title>'
-        . '<link rel="stylesheet" href="assets/style.css">' . $qrScript . '<script src="assets/poll.js" defer></script></head><body>'
+        . '<link rel="stylesheet" href="assets/style.css?v=' . rawurlencode(APP_VERSION) . '">' . $qrScript . '<script src="assets/poll.js" defer></script></head><body>'
         . "<header class=\"$headClass\"><div class=\"brand\"><strong>" . e(config('app_name')) . "</strong>$toggleBtn</div><nav id=\"sideNav\">$nav</nav></header>"
         . "<main><div class=\"page-head\"><h1>" . e($title) . "</h1>$subHtml</div>$flashHtml$body</main></body></html>";
 }

@@ -314,7 +314,16 @@ case 'ticket':
 
     if ($post) {
         $do = input('do', 20);
-        if ($do === 'reply' && ($body = input('body', 8000)) && $t['status'] !== 'closed') {
+        if ($do === 'draft' && $staff && $t['status'] !== 'closed') {
+            if (!license_valid() || !rate_limit('draft:' . $u['id'], 20, 600)) abort(429, 'تمهّل قليلاً.');
+            try {
+                $_SESSION['draft'][$id] = ai_draft($t);
+                flash('المسودة في حقل الرد. راجعها قبل الإرسال.');
+            } catch (Throwable $ex) {
+                error_log('draft: ' . $ex->getMessage());
+                flash('تعذر توليد المسودة. راجع إعدادات نماذج الذكاء.', 'error');
+            }
+        } elseif ($do === 'reply' && ($body = input('body', 8000)) && $t['status'] !== 'closed') {
             if (!$staff && !rate_limit('reply:' . $u['id'], 20, 600)) abort(429, 'تمهّل قليلاً.');
             [$files, $err] = read_uploads((int)$t['user_id']);
             if ($err) flash($err, 'error');
@@ -407,10 +416,13 @@ case 'ticket':
     }
 
     if ($t['status'] !== 'closed') {
+        $draft = (string)($_SESSION['draft'][$id] ?? '');
+        unset($_SESSION['draft'][$id]);
+        if ($staff) $html .= form("?p=ticket&id=$id", '<input type="hidden" name="do" value="draft">', '✨ اقترح رداً بالذكاء', 'compact-form');
         $html .= form(
             "?p=ticket&id=$id",
             '<input type="hidden" name="do" value="reply">'
-            . field($staff ? 'رد الموظف / ملاحظة' : 'ردك على التذكرة', 'body', 'textarea')
+            . field($staff ? 'رد الموظف / ملاحظة' : 'ردك على التذكرة', 'body', 'textarea', $draft)
             . files_field()
             . ($staff ? '<label class="inline"><input type="checkbox" name="note" value="1"> ملاحظة داخلية (لا يراها العميل)</label>' : ''),
             'إرسال الرد'
@@ -507,7 +519,7 @@ case 'dashboard':
         . '<li>مقالات المعرفة المنشورة: <strong>' . $n('articles WHERE published = 1') . '</strong></li>'
         . '</ul></div>';
 
-    render('لوحة التحكم', "<div class=\"grid\">$h</div><h2>تذاكر تنتظر المختصين</h2>$escHtml$health");
+    render('لوحة التحكم', "<div class=\"grid\">$h</div>" . dashboard_charts() . "<h2>تذاكر تنتظر المختصين</h2>$escHtml$health");
     break;
 
 case 'ai':

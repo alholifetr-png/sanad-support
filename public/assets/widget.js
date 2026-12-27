@@ -63,14 +63,14 @@
     position: 'fixed',
     bottom: '20px',
     left: '20px',
-    background: '#3451d1',
+    background: '#0f6e68',
     color: '#fff',
     border: '0',
     borderRadius: '999px',
     padding: '12px 20px',
     font: '600 14px/1.2 system-ui, Tahoma, sans-serif',
     cursor: 'pointer',
-    boxShadow: '0 6px 20px rgba(52,81,209,.35)',
+    boxShadow: '0 6px 20px rgba(15,110,104,.35)',
     zIndex: '2147483001'
   });
 

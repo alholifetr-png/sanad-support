@@ -4,11 +4,11 @@
  *  --------------------------------------------------------------
  *  File        : version.php
  *  Description : رقم إصدار السكربت
- *  Version     : 2.2.1
+ *  Version     : 2.4.0
  *  Author      : خضر الحليفي — https://alrase.site
  *  Copyright   : © alrase.site — جميع الحقوق محفوظة
  *  ==============================================================
  */
 declare(strict_types=1);
 
-const APP_VERSION = '2.2.1';
+const APP_VERSION = '2.4.0';

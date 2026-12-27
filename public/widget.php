@@ -29,7 +29,7 @@ header('Cache-Control: no-store');
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?= e(config('app_name')) ?></title>
-<link rel="stylesheet" href="assets/widget.css">
+<link rel="stylesheet" href="assets/widget.css?v=<?= e(APP_VERSION) ?>">
 </head>
 <body data-origins="<?= e(implode(' ', $origins)) ?>" data-guests="<?= config('widget')['allow_guests'] ? '1' : '0' ?>">
 <header>

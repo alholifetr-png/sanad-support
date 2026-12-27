@@ -25,6 +25,7 @@ foreach ([
     'LicenseClient',
     'license',
     'updater',
+    'dashboard',
 ] as $f) {
     require_once __DIR__ . "/$f.php";
 }
