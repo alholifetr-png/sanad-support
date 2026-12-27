@@ -1,0 +1,50 @@
+<?php
+/*
+ *  Sanad | سَنَد
+ *  --------------------------------------------------------------
+ *  File        : config.sample.php
+ *  Description : نموذج الإعدادات
+ *  Version     : 2.1.0
+ *  Author      : خضر الحليفي — https://alrase.site
+ *  Copyright   : © alrase.site — جميع الحقوق محفوظة
+ *  ==============================================================
+ */
+// انسخ الملف إلى config.php (install.php يفعل ذلك تلقائياً). لا ترفعه إلى Git.
+return [
+    'app_name'    => 'مركز الدعم | سَنَد',
+    'app_url'     => 'https://support.example.com', // مطلوب: للروابط في البريد وللترخيص
+    'app_key'     => 'CHANGE_ME',                   // 64 خانة hex، يولدها install.php
+    'db_dsn'      => 'sqlite:' . __DIR__ . '/../storage/support.sqlite',
+    // 'db_dsn'   => 'mysql:host=127.0.0.1;dbname=support;charset=utf8mb4',
+    'db_user'     => null,
+    'db_pass'     => null,
+    'force_https' => true,                          // false للتجربة المحلية فقط
+    'queue'       => 'inline',                      // 'worker' للأحمال العالية (شغّل worker.php)
+    'mail' => [
+        'driver'     => 'log',                      // 'smtp' أو 'mail'. ‏log يكتب في storage/mail.log
+        'from'       => 'support@example.com',
+        'host'       => '',
+        'port'       => 587,
+        'encryption' => 'starttls',                 // أو 'tls' (منفذ 465)
+        'username'   => '',
+        'password'   => getenv('SMTP_PASSWORD') ?: '',
+    ],
+    'uploads' => [
+        'max_bytes'   => 5 * 1024 * 1024,
+        'max_files'   => 3,
+        'user_quota'  => 100 * 1024 * 1024,
+        'total_quota' => 2 * 1024 * 1024 * 1024,
+    ],
+    'widget' => [
+        'origins'      => [],                       // مثل ['https://www.example.com']
+        'allow_guests' => false,                    // زوار بلا حساب: معرفة وتحويل فقط، بلا إجراءات
+    ],
+    'ai' => [
+        'api_key'                => getenv('ANTHROPIC_API_KEY') ?: '',
+        'model'                  => 'claude-sonnet-4-6',
+        'endpoint'               => 'https://api.anthropic.com/v1/messages',
+        'max_replies_per_ticket' => 15,
+        'daily_calls_limit'      => 2000,           // سقف للتكلفة
+        'per_user_daily_limit'   => 60,
+    ],
+];

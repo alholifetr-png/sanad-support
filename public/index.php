@@ -1,0 +1,1028 @@
+<?php
+/*
+ *  Sanad | سَنَد
+ *  --------------------------------------------------------------
+ *  File        : index.php
+ *  Description : الواجهة ولوحة التحكم
+ *  Version     : 2.1.1
+ *  Author      : خضر الحليفي — https://alrase.site
+ *  Copyright   : © alrase.site — جميع الحقوق محفوظة
+ *  ==============================================================
+ */
+declare(strict_types=1);
+require __DIR__ . '/../app/bootstrap.php';
+
+ini_set('display_errors', '0');
+header("Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: no-referrer');
+header('Cache-Control: no-store');
+if (config('force_https')) {
+    if (empty($_SERVER['HTTPS']) || $_SERVER['HTTPS'] === 'off') {
+        http_response_code(403);
+        exit('HTTPS مطلوب');
+    }
+    header('Strict-Transport-Security: max-age=31536000');
+}
+set_exception_handler(function (Throwable $ex) {
+    error_log((string)$ex);
+    http_response_code(500);
+    echo 'حدث خطأ غير متوقع.';
+});
+if (!filter_var(config('app_url'), FILTER_VALIDATE_URL)) {
+    http_response_code(500);
+    exit('اضبط app_url في config.php');
+}
+register_shutdown_function('flush_inline');
+start_session();
+
+$page = is_string($_GET['p'] ?? null) ? $_GET['p'] : 'tickets';
+$id   = (int)($_GET['id'] ?? 0);
+$post = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
+if ($post) check_csrf();
+
+// بدون ترخيص سارٍ تبقى صفحات الدخول والحساب وإدخال المفتاح فقط
+$open = ['login', 'logout', 'register', 'verify', 'forgot', 'reset', 'account', 'license'];
+if (!in_array($page, $open, true) && !license_valid()) {
+    $u = require_role();
+    if ($u['role'] === 'admin') redirect('?p=license');
+    abort(503, 'الخدمة غير متاحة حالياً. راجع إدارة الموقع.');
+}
+
+switch ($page) {
+case 'login':
+    if ($post) {
+        $email = mb_strtolower(input('email', 190));
+        if (!rate_limit('login-ip:' . client_ip(), 20, 900) || !rate_limit('login:' . $email . client_ip(), 5, 900)) {
+            abort(429, 'محاولات كثيرة. انتظر 15 دقيقة.');
+        }
+        $u = row('SELECT * FROM users WHERE email = ? AND active = 1', [$email]);
+        $dummy = setting('dummy_hash');
+        if ($dummy === '') set_setting('dummy_hash', $dummy = hash_password(bin2hex(random_bytes(16))));
+        $ok = password_verify((string)($_POST['password'] ?? ''), $u['password_hash'] ?? $dummy);
+        if ($ok && $u && $u['totp_enc']) {
+            $step = rate_limit('totp:' . $u['id'], 10, 900)
+                ? totp_match(decrypt($u['totp_enc']), input('code', 6), (int)$u['totp_last'])
+                : null;
+            if ($step === null) $ok = false;
+            elseif (q('UPDATE users SET totp_last = ? WHERE id = ? AND totp_last < ?', [$step, $u['id'], $step])->rowCount() !== 1) $ok = false;
+        }
+        if ($ok && $u && !$u['verified']) {
+            send_verification($u);
+            flash('أكّد بريدك أولاً: أرسلنا لك رابط التأكيد.');
+            redirect('?p=login');
+        }
+        if ($ok && $u) {
+            login_session($u);
+            audit('login.ok');
+            redirect($u['role'] === 'admin' ? '?p=dashboard' : '?p=tickets');
+        }
+        audit('login.fail', $email);
+        flash('بيانات الدخول غير صحيحة.', 'error');
+        redirect('?p=login');
+    }
+    render(
+        'تسجيل الدخول',
+        form(
+            '?p=login',
+            field('البريد الإلكتروني', 'email', 'email')
+            . field('كلمة المرور', 'password', 'password')
+            . field('رمز المصادقة الثنائية (إن كان مفعلاً)', 'code', 'text', '', false),
+            'دخول',
+            'auth-card'
+        ) . '<p class="auth-links"><a href="?p=register">إنشاء حساب جديد</a> · <a href="?p=forgot">نسيت كلمة المرور؟</a></p>'
+    );
+    break;
+
+case 'register':
+    if ($post) {
+        if (!rate_limit('register:' . client_ip(), 5, 3600)) abort(429, 'حاول لاحقاً.');
+        $name  = input('name', 100);
+        $email = mb_strtolower(input('email', 190));
+        $pw    = (string)($_POST['password'] ?? '');
+        $err   = password_problem($pw) ?? (!$name || !filter_var($email, FILTER_VALIDATE_EMAIL) ? 'تحقق من الاسم والبريد الإلكتروني.' : null);
+        if ($err) { flash($err, 'error'); redirect('?p=register'); }
+        $hash = hash_password($pw);
+        $old  = row('SELECT * FROM users WHERE email = ?', [$email]);
+        if (!$old) {
+            q("INSERT INTO users (name, email, password_hash, role, created_at) VALUES (?,?,?,'customer',?)", [$name, $email, $hash, now()]);
+            send_verification(row('SELECT * FROM users WHERE email = ?', [$email]));
+        } elseif (!$old['verified'] && $old['active']) {
+            send_verification($old);
+        }
+        flash('تحقق من بريدك لإكمال التسجيل. إن كان لديك حساب فاستخدم «نسيت كلمة المرور».');
+        redirect('?p=login');
+    }
+    render(
+        'إنشاء حساب جديد',
+        form(
+            '?p=register',
+            field('الاسم الكامل', 'name')
+            . field('البريد الإلكتروني', 'email', 'email')
+            . field('كلمة المرور (10 خانات على الأقل مع أرقام وحروف)', 'password', 'password'),
+            'إنشاء الحساب',
+            'auth-card'
+        ) . '<p class="auth-links"><a href="?p=login">لديك حساب؟ تسجيل الدخول</a></p>'
+    );
+    break;
+
+case 'verify':
+    $token = is_string($_GET['t'] ?? null) ? $_GET['t'] : '';
+    $u = find_token($token, 'verify');
+    if (!$u) abort(400, 'الرابط غير صالح أو انتهت مدته. سجّل الدخول لإرسال رابط جديد.');
+    if ($post) {
+        if (!rate_limit('verify:' . $u['id'], 5, 900)) abort(429, 'محاولات كثيرة.');
+        if (password_verify((string)($_POST['password'] ?? ''), $u['password_hash']) && consume_token((int)$u['token_id'])) {
+            q('UPDATE users SET verified = 1 WHERE id = ?', [$u['id']]);
+            audit('email.verified', '', (int)$u['id']);
+            flash('تم تأكيد البريد بنجاح. يمكنك تسجيل الدخول الآن.');
+            redirect('?p=login');
+        }
+        flash('كلمة المرور غير صحيحة. إن لم تكن أنت من سجّل فاستخدم «نسيت كلمة المرور».', 'error');
+        redirect('?p=verify&t=' . rawurlencode($token));
+    }
+    render(
+        'تأكيد البريد الإلكتروني',
+        form('?p=verify&t=' . rawurlencode($token), field('كلمة المرور', 'password', 'password'), 'تأكيد', 'auth-card')
+        . '<p class="auth-links"><a href="?p=forgot">نسيت كلمة المرور؟</a></p>'
+    );
+    break;
+
+case 'forgot':
+    if ($post) {
+        if (!rate_limit('forgot:' . client_ip(), 5, 3600)) abort(429, 'حاول لاحقاً.');
+        send_reset(mb_strtolower(input('email', 190)));
+        flash('إن كان البريد مسجلاً فستصلك رسالة الاستعادة خلال دقائق.');
+        redirect('?p=login');
+    }
+    render('استعادة كلمة المرور', form('?p=forgot', field('البريد الإلكتروني', 'email', 'email'), 'إرسال رابط الاستعادة', 'auth-card'));
+    break;
+
+case 'reset':
+    $token = is_string($_GET['t'] ?? null) ? $_GET['t'] : '';
+    $u = find_token($token, 'reset');
+    if (!$u) abort(400, 'الرابط غير صالح أو انتهت مدته.');
+    if ($post) {
+        $pw = (string)($_POST['password'] ?? '');
+        if ($err = password_problem($pw)) { flash($err, 'error'); redirect('?p=reset&t=' . rawurlencode($token)); }
+        if (consume_token((int)$u['token_id'])) {
+            q('UPDATE users SET password_hash = ?, verified = 1 WHERE id = ?', [hash_password($pw), $u['id']]);
+            q('DELETE FROM tokens WHERE user_id = ?', [$u['id']]);
+            audit('password.reset', '', (int)$u['id']);
+            flash('تم تعيين كلمة المرور الجديدة. سجّل الدخول.');
+        }
+        redirect('?p=login');
+    }
+    render('تعيين كلمة مرور جديدة', form('?p=reset&t=' . rawurlencode($token), field('كلمة المرور الجديدة', 'password', 'password'), 'حفظ', 'auth-card'));
+    break;
+
+case 'logout':
+    if ($post) {
+        $_SESSION = [];
+        session_destroy();
+    }
+    redirect('?p=login');
+
+case 'tickets':
+    $u = require_role();
+    if ($post) {
+        if ($u['role'] !== 'customer') abort(403, 'إنشاء التذاكر من اللوحة للعملاء فقط.');
+        $subject = input('subject', 190);
+        $body    = input('body', 8000);
+        if (!$subject || !$body) { flash('أدخل الموضوع وشرح المشكلة.', 'error'); redirect('?p=tickets'); }
+        if (!rate_limit('ticket:' . $u['id'], 10, 3600)) abort(429, 'أنشأت تذاكر كثيرة. حاول لاحقاً.');
+        [$files, $err] = read_uploads((int)$u['id']);
+        if ($err) { flash($err, 'error'); redirect('?p=tickets'); }
+        $tid = create_ticket((int)$u['id'], $subject, $body, $files);
+        redirect("?p=ticket&id=$tid");
+    }
+
+    $staff   = $u['role'] !== 'customer';
+    $status  = input('status', 20, $_GET);
+    $search  = input('q', 100, $_GET);
+    $prio    = input('priority', 20, $_GET);
+    $pageNo  = max(1, (int)($_GET['page'] ?? 1));
+    $perPage = 25;
+    $offset  = ($pageNo - 1) * $perPage;
+
+    $where  = [];
+    $params = [];
+    if (!$staff) {
+        $where[]  = 't.user_id = ?';
+        $params[] = (int)$u['id'];
+    }
+    if (isset(STATUS[$status])) {
+        $where[]  = 't.status = ?';
+        $params[] = $status;
+    }
+    if ($staff && isset(PRIORITY[$prio])) {
+        $where[]  = 't.priority = ?';
+        $params[] = $prio;
+    }
+    if ($search !== '') {
+        $like = '%' . $search . '%';
+        if ($staff) {
+            $where[]  = '(t.subject LIKE ? OR u.name LIKE ? OR u.email LIKE ?)';
+            array_push($params, $like, $like, $like);
+        } else {
+            $where[]  = 't.subject LIKE ?';
+            $params[] = $like;
+        }
+    }
+    $sqlWhere = $where ? 'WHERE ' . implode(' AND ', $where) : '';
+
+    $totalRows  = (int)row("SELECT COUNT(*) n FROM tickets t JOIN users u ON u.id = t.user_id $sqlWhere", $params)['n'];
+    $totalPages = max(1, (int)ceil($totalRows / $perPage));
+    $orderSql   = $staff
+        ? "CASE t.status WHEN 'escalated' THEN 0 WHEN 'open' THEN 1 WHEN 'resolved' THEN 2 ELSE 3 END, CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.updated_at DESC"
+        : 't.updated_at DESC';
+    $list = rows(
+        "SELECT t.*, u.name AS customer_name, a.name AS agent_name
+         FROM tickets t
+         JOIN users u ON u.id = t.user_id
+         LEFT JOIN users a ON a.id = t.assigned_to
+         $sqlWhere
+         ORDER BY $orderSql
+         LIMIT $perPage OFFSET $offset",
+        $params
+    );
+
+    $body = '';
+    if ($staff) {
+        $counts = [];
+        foreach (rows('SELECT status, COUNT(*) n FROM tickets GROUP BY status') as $r) {
+            $counts[$r['status']] = (int)$r['n'];
+        }
+        $totalAll = array_sum($counts);
+        $tabs = '<div class="tabs"><a href="?p=tickets" class="' . ($status === '' ? 'active' : '') . '">الكل (' . $totalAll . ')</a>';
+        foreach (STATUS as $sk => $sl) {
+            $cnt = $counts[$sk] ?? 0;
+            $tabs .= '<a href="?p=tickets&amp;status=' . $sk . '" class="' . ($status === $sk ? 'active' : '') . '">' . e($sl) . " ($cnt)</a>";
+        }
+        $tabs .= '</div>';
+        $body .= $tabs;
+    } else {
+        $body .= '<details class="card new-ticket-box"' . ($totalRows === 0 ? ' open' : '') . '><summary>＋ فتح تذكرة دعم جديدة</summary>'
+            . form('?p=tickets', field('الموضوع', 'subject') . field('اشرح المشكلة بالتفصيل', 'body', 'textarea') . files_field(), 'إرسال التذكرة', 'inner-form')
+            . '</details>';
+    }
+
+    $prioOpts = '<option value="">كل الأولويات</option>';
+    foreach (PRIORITY as $pk => $pl) {
+        $prioOpts .= "<option value=\"$pk\"" . ($prio === $pk ? ' selected' : '') . '>' . e($pl) . '</option>';
+    }
+    $body .= '<form method="get" action="index.php" class="card filter-bar"><input type="hidden" name="p" value="tickets">'
+        . ($status !== '' ? '<input type="hidden" name="status" value="' . e($status) . '">' : '')
+        . '<input type="search" name="q" value="' . e($search) . '" placeholder="ابحث في العناوين' . ($staff ? ' أو اسم العميل/بريده' : '') . '…">'
+        . ($staff ? "<select name=\"priority\">$prioOpts</select>" : '')
+        . '<button type="submit">بحث</button>'
+        . ($search !== '' || $prio !== '' ? '<a class="btn-outline" href="?p=tickets">مسح</a>' : '')
+        . '</form>';
+
+    $head = $staff
+        ? ['#', 'الموضوع', 'العميل', 'الحالة', 'الأولوية', 'المكلّف', 'آخر تحديث (UTC)']
+        : ['#', 'الموضوع', 'الحالة', 'الأولوية', 'آخر تحديث (UTC)'];
+    $rowsHtml = array_map(function ($t) use ($staff) {
+        $link = '<a href="?p=ticket&amp;id=' . (int)$t['id'] . '">' . e($t['subject']) . '</a>';
+        $st   = badge('status', $t['status'], STATUS[$t['status']] ?? $t['status']);
+        $pr   = badge('prio', $t['priority'], PRIORITY[$t['priority']] ?? $t['priority']);
+        return $staff
+            ? [(int)$t['id'], $link, e($t['customer_name']), $st, $pr, e($t['agent_name'] ?: '—'), e($t['updated_at'])]
+            : [(int)$t['id'], $link, $st, $pr, e($t['updated_at'])];
+    }, $list);
+
+    $baseQ = '?p=tickets'
+        . ($status !== '' ? '&status=' . rawurlencode($status) : '')
+        . ($prio !== '' ? '&priority=' . rawurlencode($prio) : '')
+        . ($search !== '' ? '&q=' . rawurlencode($search) : '');
+    $body .= table($head, $rowsHtml, 'لا توجد تذاكر مطابقة.') . pager($pageNo, $totalPages, $baseQ);
+    render('التذاكر والردود', $body);
+    break;
+
+case 'ticket':
+    $u     = require_role();
+    $staff = $u['role'] !== 'customer';
+    $t     = row(
+        'SELECT t.*, u.name AS customer_name, u.email AS customer_email, a.name AS agent_name
+         FROM tickets t
+         JOIN users u ON u.id = t.user_id
+         LEFT JOIN users a ON a.id = t.assigned_to
+         WHERE t.id = ?',
+        [$id]
+    );
+    if (!$t || (!$staff && (int)$t['user_id'] !== (int)$u['id'])) abort(404, 'التذكرة غير موجودة.');
+
+    if ($post) {
+        $do = input('do', 20);
+        if ($do === 'reply' && ($body = input('body', 8000)) && $t['status'] !== 'closed') {
+            if (!$staff && !rate_limit('reply:' . $u['id'], 20, 600)) abort(429, 'تمهّل قليلاً.');
+            [$files, $err] = read_uploads((int)$t['user_id']);
+            if ($err) flash($err, 'error');
+            elseif ($staff) staff_reply($t, (int)$u['id'], $body, !empty($_POST['note']), $files);
+            else customer_reply($t, (int)$u['id'], $body, $files);
+        } elseif ($do === 'update_meta' && $staff) {
+            $s    = input('status', 20);
+            $pr   = input('priority', 20);
+            $asgn = (int)input('assigned_to', 10);
+            if (!isset(STATUS[$s])) $s = $t['status'];
+            if (!isset(PRIORITY[$pr])) $pr = $t['priority'];
+            $validAgent = $asgn > 0 && row("SELECT id FROM users WHERE id = ? AND role IN ('agent','admin') AND active = 1", [$asgn]) ? $asgn : null;
+            q('UPDATE tickets SET status = ?, priority = ?, assigned_to = ?, updated_at = ? WHERE id = ?', [$s, $pr, $validAgent, now(), $id]);
+            if ($s !== 'open') cancel_confirmations($id);
+            audit('ticket.update', "#$id status=$s prio=$pr assign=" . ($validAgent ?? 'none'));
+            flash('تم تحديث بيانات التذكرة.');
+        } elseif ($do === 'close' && !$staff && $t['status'] !== 'closed') {
+            q("UPDATE tickets SET status = 'closed', updated_at = ? WHERE id = ?", [now(), $id]);
+            cancel_confirmations($id);
+            audit('ticket.status', "$id closed");
+            flash('تم إغلاق التذكرة.');
+        } elseif ($do === 'confirm' && !$staff && $t['status'] !== 'closed') {
+            $c   = row('SELECT * FROM confirmations WHERE id = ? AND ticket_id = ?', [(int)input('cid', 12), $id]);
+            $yes = input('answer', 3) === 'yes';
+            if ($c && $c['created_at'] < gmdate('Y-m-d H:i:s', time() - CONFIRM_TTL)) {
+                cancel_confirmations($id);
+                flash('انتهت مهلة التأكيد. اطلب الإجراء من جديد.', 'error');
+                $c = null;
+            }
+            if ($c && q("UPDATE confirmations SET status = ? WHERE id = ? AND status = 'pending'", [$yes ? 'done' : 'rejected', $c['id']])->rowCount() === 1) {
+                $a = row('SELECT * FROM actions WHERE id = ? AND enabled = 1', [$c['action_id']]);
+                $result = !$yes
+                    ? 'رفضت تنفيذ الإجراء.'
+                    : ($a
+                        ? 'أكدت التنفيذ. نتيجة النظام: ' . run_action($a, json_decode($c['args'], true) ?: [], $u, $id, 'confirm-' . $c['id'] . '-' . substr(hash('sha256', config('app_key') . $c['id']), 0, 16))
+                        : 'الإجراء لم يعد متاحاً.');
+                add_message($id, (int)$u['id'], 'customer', $result);
+                if ($yes && $t['status'] === 'escalated') notify_staff($id, 'نفّذ العميل إجراءً');
+                request_answer($id);
+            }
+        }
+        redirect("?p=ticket&id=$id");
+    }
+
+    $who = ['customer' => 'العميل', 'ai' => 'المساعد الذكي', 'agent' => 'الدعم الفني', 'note' => 'ملاحظة داخلية'];
+    $html = '<div class="card ticket-meta">'
+        . '<div><span>الحالة:</span> ' . badge('status', $t['status'], STATUS[$t['status']] ?? $t['status']) . '</div>'
+        . '<div><span>الأولوية:</span> ' . badge('prio', $t['priority'], PRIORITY[$t['priority']] ?? $t['priority']) . '</div>'
+        . ($staff ? '<div><span>العميل:</span> <strong>' . e($t['customer_name']) . '</strong> <small>(' . e($t['customer_email']) . ')</small></div>' : '')
+        . ($staff ? '<div><span>الموظف المكلّف:</span> ' . e($t['agent_name'] ?: 'غير معيّن') . '</div>' : '')
+        . '<div><span>آخر تحديث:</span> <small>' . e($t['updated_at']) . ' UTC</small></div>'
+        . '<div><a class="btn-outline" href="?p=ticket&amp;id=' . $id . '">↻ تحديث</a></div>'
+        . '</div>';
+
+    $files = ticket_files($id);
+    $html .= '<div class="thread">';
+    foreach (rows('SELECT * FROM messages WHERE ticket_id = ? ORDER BY id', [$id]) as $m) {
+        if ($m['kind'] === 'note' && !$staff) continue;
+        $html .= '<article class="msg ' . e($m['kind']) . '"><div class="msg-head"><strong>' . e($who[$m['kind']]) . '</strong><small>' . e($m['created_at']) . ' UTC</small></div>'
+            . '<div class="msg-body">' . format_body($m['body']) . '</div>';
+        foreach ($files[(int)$m['id']] ?? [] as $f) {
+            $html .= '<p class="att-item"><a href="?p=file&amp;id=' . (int)$f['id'] . '">📎 ' . e($f['name']) . '</a> <small>' . (int)ceil($f['size'] / 1024) . ' KB</small></p>';
+        }
+        $html .= '</article>';
+    }
+    $html .= '</div>';
+
+    if (answer_pending($id)) {
+        $last = (int)row("SELECT MAX(id) id FROM messages WHERE ticket_id = ? AND kind <> 'note'", [$id])['id'];
+        $html .= '<div class="card typing-box" data-poll="?p=poll&amp;id=' . $id . '" data-last="' . $last . '">⏳ المساعد الذكي يكتب الرد الآن…</div>';
+    }
+
+    if (!$staff && $t['status'] !== 'closed') {
+        foreach (rows("SELECT c.*, a.description FROM confirmations c JOIN actions a ON a.id = c.action_id WHERE c.ticket_id = ? AND c.status = 'pending'", [$id]) as $c) {
+            $details = '';
+            foreach (json_decode($c['args'], true) ?: [] as $k => $v) {
+                $details .= '<li><strong>' . e($k) . ':</strong> ' . e(is_scalar($v) ? $v : '') . '</li>';
+            }
+            $html .= form(
+                "?p=ticket&id=$id",
+                '<input type="hidden" name="do" value="confirm"><input type="hidden" name="cid" value="' . (int)$c['id'] . '">'
+                . '<div class="confirm-title">تأكيد مطلوب لتنفيذ الإجراء</div><p>' . e($c['description']) . '</p>'
+                . ($details ? "<ul>$details</ul>" : '')
+                . '<div class="form-actions"><button type="submit" name="answer" value="yes">نعم، نفّذ الإجراء</button> '
+                . '<button type="submit" name="answer" value="no" class="btn-danger">رفض</button></div>',
+                '',
+                'confirm-card'
+            );
+        }
+    }
+
+    if ($t['status'] !== 'closed') {
+        $html .= form(
+            "?p=ticket&id=$id",
+            '<input type="hidden" name="do" value="reply">'
+            . field($staff ? 'رد الموظف / ملاحظة' : 'ردك على التذكرة', 'body', 'textarea')
+            . files_field()
+            . ($staff ? '<label class="inline"><input type="checkbox" name="note" value="1"> ملاحظة داخلية (لا يراها العميل)</label>' : ''),
+            'إرسال الرد'
+        );
+    }
+
+    if ($staff) {
+        $selS = '';
+        foreach (STATUS as $k => $l) $selS .= "<option value=\"$k\"" . ($k === $t['status'] ? ' selected' : '') . '>' . e($l) . '</option>';
+        $selP = '';
+        foreach (PRIORITY as $k => $l) $selP .= "<option value=\"$k\"" . ($k === $t['priority'] ? ' selected' : '') . '>' . e($l) . '</option>';
+        $selA = '<option value="0">— غير معيّن —</option>';
+        foreach (rows("SELECT id, name FROM users WHERE role IN ('agent','admin') AND active = 1 ORDER BY name") as $ag) {
+            $selA .= '<option value="' . (int)$ag['id'] . '"' . ((int)$t['assigned_to'] === (int)$ag['id'] ? ' selected' : '') . '>' . e($ag['name']) . '</option>';
+        }
+        $html .= form(
+            "?p=ticket&id=$id",
+            '<input type="hidden" name="do" value="update_meta"><div class="row-3">'
+            . "<label><span>الحالة</span><select name=\"status\">$selS</select></label>"
+            . "<label><span>الأولوية</span><select name=\"priority\">$selP</select></label>"
+            . "<label><span>تعيين لموظف</span><select name=\"assigned_to\">$selA</select></label>"
+            . '</div>',
+            'تحديث التذكرة'
+        );
+    } elseif ($t['status'] !== 'closed') {
+        $html .= form("?p=ticket&id=$id", '<input type="hidden" name="do" value="close"><p class="muted">إذا انتهت حاجتك يمكنك إغلاق التذكرة.</p>', 'إغلاق التذكرة', 'compact-form');
+    }
+
+    render("#$id — {$t['subject']}", $html);
+    break;
+
+case 'poll':
+    $u = require_role();
+    $t = row('SELECT user_id FROM tickets WHERE id = ?', [$id]);
+    if (!$t || ($u['role'] === 'customer' && (int)$t['user_id'] !== (int)$u['id'])) abort(404, 'غير موجود.');
+    header('Content-Type: application/json');
+    echo json_encode([
+        'last'    => (int)row("SELECT MAX(id) id FROM messages WHERE ticket_id = ? AND kind <> 'note'", [$id])['id'],
+        'pending' => answer_pending($id),
+    ]);
+    break;
+
+case 'file':
+    $u = require_role();
+    if (!send_attachment($id, $u['role'] === 'customer' ? (int)$u['id'] : null, $u['role'] !== 'customer')) {
+        abort(404, 'الملف غير موجود.');
+    }
+    break;
+
+case 'dashboard':
+    require_role('admin');
+    $n = fn(string $sql) => (int)row("SELECT COUNT(*) n FROM $sql")['n'];
+    $totalTickets = $n('tickets');
+    $noHuman = $totalTickets - $n("tickets t WHERE EXISTS (SELECT 1 FROM messages m WHERE m.ticket_id = t.id AND (m.kind = 'agent' OR (m.kind = 'note' AND m.user_id IS NULL)))");
+    $aiRate = $totalTickets > 0 ? round(($noHuman / $totalTickets) * 100) . '%' : '—';
+
+    $cards = [
+        'إجمالي التذاكر'         => $totalTickets,
+        'مفتوحة'                 => $n("tickets WHERE status = 'open'"),
+        'بانتظار المختصين'       => $n("tickets WHERE status = 'escalated'"),
+        'محلولة ومغلقة'          => $n("tickets WHERE status IN ('resolved','closed')"),
+        'نسبة الاكتفاء بالذكاء'  => $aiRate,
+        'العملاء المسجلون'       => $n("users WHERE role = 'customer' AND is_guest = 0"),
+        'الموظفون'               => $n("users WHERE role <> 'customer'"),
+        'ردود الذكاء / الموظفين' => $n("messages WHERE kind = 'ai'") . ' / ' . $n("messages WHERE kind = 'agent'"),
+    ];
+    $h = '';
+    foreach ($cards as $l => $v) $h .= "<div class=\"card stat\"><b>" . e((string)$v) . "</b><span>$l</span></div>";
+
+    $escRows = rows(
+        "SELECT t.id, t.subject, t.priority, t.updated_at, u.name FROM tickets t JOIN users u ON u.id = t.user_id WHERE t.status = 'escalated' ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, t.updated_at DESC LIMIT 8"
+    );
+    $escHtml = table(
+        ['#', 'الموضوع', 'العميل', 'الأولوية', 'آخر تحديث'],
+        array_map(fn($r) => [
+            (int)$r['id'],
+            '<a href="?p=ticket&amp;id=' . (int)$r['id'] . '">' . e($r['subject']) . '</a>',
+            e($r['name']),
+            badge('prio', $r['priority'], PRIORITY[$r['priority']] ?? $r['priority']),
+            e($r['updated_at']),
+        ], $escRows),
+        'لا توجد تذاكر بانتظار المختصين حالياً.'
+    );
+
+    $pendingJobs = $n("jobs WHERE status IN ('pending','running')");
+    $failedJobs  = $n("jobs WHERE status = 'failed'");
+    $mc = mail_config();
+    $health = '<div class="card"><h3>حالة النظام</h3><ul class="health-list">'
+        . '<li>الترخيص: ' . (license_valid() ? '<strong>سارٍ ✔</strong>' : '<strong>غير مفعّل ✘</strong>') . '</li>'
+        . '<li>نماذج الذكاء المفعّلة: <strong>' . count(ai_enabled()) . '</strong></li>'
+        . '<li>وضع الطابور: <strong>' . e((string)config('queue')) . '</strong> (قيد الانتظار: ' . $pendingJobs . ' · فاشلة: ' . $failedJobs . ')</li>'
+        . '<li>بريد الإشعارات: <strong>' . e((string)$mc['driver']) . '</strong> (' . e((string)$mc['from']) . ')</li>'
+        . '<li>مقالات المعرفة المنشورة: <strong>' . $n('articles WHERE published = 1') . '</strong></li>'
+        . '</ul></div>';
+
+    render('لوحة التحكم', "<div class=\"grid\">$h</div><h2>تذاكر تنتظر المختصين</h2>$escHtml$health");
+    break;
+
+case 'ai':
+    require_role('admin');
+    if ($post) {
+        $do = input('do', 10);
+        $fetchErrors = [];
+        foreach (PROVIDERS as $k => $v) {
+            if ($key = input("key_$k", 300)) set_setting("key_$k", encrypt($key));
+            if ($do === 'fetch' && ai_key($k) !== '') {
+                $err = null;
+                $list = ai_fetch_models($k, $err);
+                if ($list) set_setting("list_$k", json_encode($list));
+                elseif ($err) $fetchErrors[] = $v[0] . ': ' . $err;
+            }
+        }
+        if ($do === 'save') {
+            $on = array_values(array_filter((array)($_POST['models'] ?? []), 'is_string'));
+            set_setting('ai_models', json_encode($on));
+            set_setting('ai_default', input('default', 150));
+            set_setting('ai_prompt_extra', input('prompt_extra', 2000));
+            flash('تم حفظ إعدادات الذكاء الاصطناعي.');
+        } elseif ($fetchErrors) {
+            flash('حُفظت المفاتيح، وتعذر الجلب من: ' . implode(' | ', $fetchErrors), 'error');
+        } else {
+            flash('تم حفظ المفاتيح وتحديث قائمة النماذج المتاحة.');
+        }
+        audit('ai.settings', $do);
+        redirect('?p=ai');
+    }
+
+    $on = ai_enabled();
+    $h  = '';
+    $opts = '';
+    foreach (PROVIDERS as $k => [$label]) {
+        $boxes = '';
+        foreach (json_decode(setting("list_$k") ?: '[]', true) as $m) {
+            $val = "$k:$m";
+            $boxes .= '<label class="inline"><input type="checkbox" name="models[]" value="' . e($val) . '"' . (in_array($val, $on, true) ? ' checked' : '') . '> ' . e($m) . '</label>';
+        }
+        $h .= '<fieldset><legend>' . e($label) . (ai_key($k) !== '' ? ' <span class="badge badge-ok">متصل ✓</span>' : '') . '</legend>'
+            . field('مفتاح API (اتركه فارغاً للإبقاء على الحالي)', "key_$k", 'password', '', false)
+            . ($boxes ? "<div class=\"models\">$boxes</div>" : '<p class="muted">احفظ المفتاح ثم اضغط «جلب النماذج» لعرض قائمة النماذج.</p>')
+            . '</fieldset>';
+    }
+    foreach ($on as $m) {
+        $opts .= '<option value="' . e($m) . '"' . ($m === setting('ai_default') ? ' selected' : '') . '>' . e($m) . '</option>';
+    }
+    $inner = $h
+        . '<label><span>النموذج الافتراضي للمساعد</span><select name="default">' . ($opts ?: '<option value="">— فعّل نموذجاً أولاً —</option>') . '</select></label>'
+        . field('إرشادات إضافية للمساعد (نبرة الرد، سياسة عامة للشركة)', 'prompt_extra', 'textarea', setting('ai_prompt_extra'), false)
+        . '<div class="form-actions">'
+        . '<button type="submit" name="do" value="save">حفظ النماذج والإرشادات</button> '
+        . '<button type="submit" name="do" value="fetch" class="btn-outline">حفظ المفاتيح وجلب النماذج</button>'
+        . '</div>';
+    render('نماذج الذكاء الاصطناعي', form('?p=ai', $inner, ''));
+    break;
+
+case 'mail':
+    require_role('admin');
+    if ($post) {
+        $do = input('do', 10);
+        if ($do === 'test') {
+            $to = mb_strtolower(input('test_email', 190));
+            if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+                flash('أدخل بريداً إلكترونياً صحيحاً للاختبار.', 'error');
+            } else {
+                try {
+                    send_test_mail($to);
+                    audit('mail.test', "ok $to");
+                    flash("تم إرسال رسالة الاختبار إلى $to بنجاح ✔");
+                } catch (Throwable $ex) {
+                    audit('mail.test', 'fail ' . $ex->getMessage());
+                    flash('فشل الإرسال: ' . $ex->getMessage(), 'error');
+                }
+            }
+            redirect('?p=mail');
+        }
+
+        $driver = input('driver', 10);
+        $from   = mb_strtolower(input('from', 190));
+        $enc    = input('encryption', 10);
+        $port   = (int)input('port', 5);
+        if (!in_array($driver, ['brevo', 'smtp', 'mail', 'log'], true)) $driver = 'log';
+        if (!in_array($enc, ['starttls', 'tls', 'none'], true)) $enc = 'starttls';
+        if ($port < 1 || $port > 65535) $port = 587;
+        if (!filter_var($from, FILTER_VALIDATE_EMAIL)) {
+            flash('بريد المرسل (From) غير صالح.', 'error');
+            redirect('?p=mail');
+        }
+
+        set_setting('mail_driver', $driver);
+        set_setting('mail_from', $from);
+        set_setting('mail_host', input('host', 190));
+        set_setting('mail_port', (string)$port);
+        set_setting('mail_encryption', $enc);
+        set_setting('mail_username', input('username', 190));
+        if ($pw = input('password', 300)) set_setting('mail_password', encrypt($pw));
+        if ($bk = input('brevo_key', 300)) set_setting('mail_brevo_key', encrypt($bk));
+        audit('mail.settings', $driver);
+        flash('تم حفظ إعدادات البريد بنجاح.');
+        redirect('?p=mail');
+    }
+
+    $mc = mail_config();
+    $drivers = [
+        'brevo' => 'Brevo API v3 (موصى به — عبر HTTPS بدون منافذ SMTP)',
+        'smtp'  => 'خادم SMTP (Brevo SMTP أو أي خادم آخر)',
+        'mail'  => 'دالة PHP mail()',
+        'log'   => 'سجل محلي للتجربة (storage/mail.log)',
+    ];
+    $drvOpts = '';
+    foreach ($drivers as $dk => $dl) {
+        $drvOpts .= "<option value=\"$dk\"" . ($mc['driver'] === $dk ? ' selected' : '') . '>' . e($dl) . '</option>';
+    }
+    $encOpts = '';
+    foreach (['starttls' => 'STARTTLS (منفذ 587 / 2525)', 'tls' => 'SSL/TLS (منفذ 465)', 'none' => 'بدون تشفير (محلي فقط)'] as $ek => $el) {
+        $encOpts .= "<option value=\"$ek\"" . ($mc['encryption'] === $ek ? ' selected' : '') . '>' . e($el) . '</option>';
+    }
+
+    $guide = '<div class="card"><h3>الربط السريع مع Brevo</h3><ul class="health-list">'
+        . '<li>تأكد أولاً من توثيق بريد المرسل أو النطاق داخل حسابك في Brevo (قسم <strong>Senders &amp; Domains</strong>).</li>'
+        . '<li><strong>عند اختيار Brevo API:</strong> أنشئ مفتاح API من <code>SMTP &amp; API → API Keys</code> وضعه في حقل مفتاح Brevo API أدناه.</li>'
+        . '<li><strong>عند اختيار SMTP:</strong> الخادم <code>smtp-relay.brevo.com</code>، المنفذ <code>587</code> (STARTTLS)، اسم المستخدم هو <code>Login</code> الظاهر في تبويب SMTP (مثل <code>xxxx@smtp-brevo.com</code>)، وكلمة المرور هي <strong>SMTP Key</strong> وليس API Key.</li>'
+        . '</ul></div>';
+
+    $formInner = '<label><span>طريقة الإرسال</span><select name="driver">' . $drvOpts . '</select></label>'
+        . field('بريد المرسل الموثّق (From Email)', 'from', 'email', (string)$mc['from'], true, 'support@yourdomain.com')
+        . '<fieldset><legend>إعدادات Brevo API ' . ($mc['brevo_key'] !== '' ? '<span class="badge badge-ok">مضبوط ✓</span>' : '') . '</legend>'
+        . field('مفتاح Brevo API (اتركه فارغاً للإبقاء على الحالي)', 'brevo_key', 'password', '', false, 'xkeysib-...')
+        . '</fieldset>'
+        . '<fieldset><legend>إعدادات SMTP ' . ($mc['password'] !== '' ? '<span class="badge badge-ok">كلمة المرور محفوظة ✓</span>' : '') . '</legend>'
+        . '<div class="row-3">'
+        . field('خادم SMTP (Host)', 'host', 'text', (string)($mc['host'] ?: 'smtp-relay.brevo.com'), false)
+        . field('المنفذ (Port)', 'port', 'number', (string)($mc['port'] ?: 587), false)
+        . "<label><span>التشفير</span><select name=\"encryption\">$encOpts</select></label>"
+        . '</div>'
+        . field('اسم المستخدم (SMTP Login)', 'username', 'text', (string)$mc['username'], false, 'xxxx@smtp-brevo.com')
+        . field('كلمة مرور SMTP (SMTP Key — اتركها فارغة للإبقاء)', 'password', 'password', '', false)
+        . '</fieldset>';
+
+    $me = user();
+    $testForm = form(
+        '?p=mail',
+        '<input type="hidden" name="do" value="test">'
+        . field('أرسل رسالة اختبار فورية للتأكد من عمل الإعدادات الحالية', 'test_email', 'email', (string)($me['email'] ?? ''), true),
+        'إرسال رسالة تجريبية'
+    );
+
+    render('إعدادات البريد الإلكتروني', $guide . form('?p=mail', $formInner, 'حفظ إعدادات البريد') . $testForm);
+    break;
+
+case 'model':
+    $me = require_role();
+    if ($post) {
+        q('UPDATE users SET ai_model = ? WHERE id = ?', [input('model', 150), $me['id']]);
+        flash('تم حفظ النموذج المفضّل.');
+        redirect('?p=model');
+    }
+    $cur  = ai_choice(row('SELECT ai_model FROM users WHERE id = ?', [$me['id']])['ai_model']);
+    $opts = '';
+    foreach (ai_enabled() as $m) {
+        $opts .= '<option value="' . e($m) . '"' . ($m === $cur ? ' selected' : '') . '>' . e($m) . '</option>';
+    }
+    render('نموذج المساعد المفضّل', $opts ? form('?p=model', "<label><span>اختر النموذج</span><select name=\"model\">$opts</select></label>", 'حفظ الاختيار') : '<div class="card">لم تُفعّل نماذج ذكاء من قِبل الإدارة بعد.</div>');
+    break;
+
+case 'license':
+    require_role('admin');
+    if ($post) {
+        if (!rate_limit('license', 10, 900)) abort(429, 'محاولات كثيرة. حاول لاحقاً.');
+        $do  = input('do', 10);
+        $key = $do === 'refresh' ? license_key() : input('key', 200);
+        if ($key === '') {
+            flash('أدخل مفتاح الترخيص أولاً.', 'error');
+            redirect('?p=license');
+        }
+        $r = license_refresh($key);
+        $ok = !empty($r['ok']) && license_valid();
+        flash(
+            $ok ? 'تم تفعيل الترخيص والتحقق منه بنجاح.' : 'تعذر التفعيل: ' . (is_string($r['error'] ?? null) ? mb_substr($r['error'], 0, 200) : 'الترخيص غير صالح لهذا النطاق.'),
+            $ok ? 'info' : 'error'
+        );
+        audit('license.activate', $ok ? 'ok' : 'fail');
+        redirect('?p=license');
+    }
+    $info = license_info();
+    $p    = $info['payload'];
+    $exp  = $p['expires_at'] ?? ($p['exp'] ?? null);
+    $expText = $exp ? (is_numeric($exp) ? gmdate('Y-m-d H:i', (int)$exp) . ' UTC' : (string)$exp) : 'غير محدد / دائم';
+
+    $statusCard = '<div class="card"><h3>حالة الترخيص</h3><ul class="health-list">'
+        . '<li>الحالة: ' . ($info['valid'] ? '<span class="badge badge-ok">ساري ومفعّل ✔</span>' : '<span class="badge badge-err">غير مفعّل ✘</span>') . '</li>'
+        . '<li>المنتج المرتبط: <code class="inline-code">' . e($info['product']) . '</code></li>'
+        . '<li>النطاق الحالي: <code class="inline-code">' . e($info['domain']) . '</code></li>'
+        . ($p ? '<li>النطاق المرخص: <code class="inline-code">' . e((string)($p['domain'] ?? '')) . '</code>'
+            . (!empty($p['allow_subdomains']) ? ' (شامل النطاقات الفرعية لـ ' . e((string)($p['registered_domain'] ?? '')) . ')' : '') . '</li>' : '')
+        . ($p ? '<li>تاريخ الانتهاء: <strong>' . e($expText) . '</strong></li>' : '')
+        . ($info['ok_at'] ? '<li>آخر تحقق ناجح: <small>' . gmdate('Y-m-d H:i', $info['ok_at']) . ' UTC</small></li>' : '')
+        . ($info['last_error'] ? '<li>آخر ملاحظة من الخادم: <small class="text-err">' . e($info['last_error']) . '</small></li>' : '')
+        . '</ul></div>';
+
+    $warn = $info['pub_missing'] ? '<div class="flash flash-error">نسخة غير مهيأة: المفتاح العام للترخيص غير مضبوط في license_config.php.</div>' : '';
+    $refreshForm = $info['has_key']
+        ? form('?p=license', '<input type="hidden" name="do" value="refresh"><p class="muted">إعادة الاتصال بخادم التراخيص (alrase.site) لتحديث صلاحية المفتاح المحفوظ.</p>', 'تحديث التحقق الآن')
+        : '';
+
+    render(
+        'إدارة الترخيص',
+        $warn . $statusCard
+        . form('?p=license', '<input type="hidden" name="do" value="activate">' . field('مفتاح الترخيص الجديد', 'key', 'password', '', true, 'أدخل مفتاح الترخيص'), 'تفعيل الترخيص')
+        . $refreshForm
+    );
+    break;
+
+case 'api':
+    require_role('admin');
+    $new = '';
+    if ($post) {
+        $do = input('do', 10);
+        if ($do === 'key' && ($name = input('name', 100))) {
+            $key = 'sk_' . bin2hex(random_bytes(24));
+            q('INSERT INTO api_keys (name, hash, created_at) VALUES (?,?,?)', [$name, hash('sha256', $key), now()]);
+            audit('apikey.create', $name);
+            $new = '<div class="flash">انسخ مفتاح API الآن، لن يظهر مجدداً:<code dir="ltr">' . e($key) . '</code></div>';
+        } elseif ($do === 'revoke') {
+            q('UPDATE api_keys SET active = 0 WHERE id = ?', [$id]);
+            audit('apikey.revoke', (string)$id);
+            redirect('?p=api');
+        } elseif ($do === 'secret') {
+            $secret = bin2hex(random_bytes(32));
+            set_setting('widget_secret', encrypt($secret));
+            audit('widget.secret');
+            $new = '<div class="flash">مفتاح توقيع هوية الودجت (يظهر مرة واحدة):<code dir="ltr">' . e($secret) . '</code></div>';
+        }
+    }
+    $list = array_map(
+        fn($k) => [
+            e($k['name']),
+            e($k['created_at']),
+            $k['active']
+                ? '<form method="post" action="?p=api&amp;id=' . (int)$k['id'] . '">' . csrf_field() . '<input type="hidden" name="do" value="revoke"><button class="btn-danger">إلغاء</button></form>'
+                : '<span class="muted">ملغى</span>',
+        ],
+        rows('SELECT * FROM api_keys ORDER BY id DESC')
+    );
+    $origins = config('widget')['origins'];
+    $base    = rtrim((string)config('app_url'), '/');
+    render(
+        'API والودجت',
+        $new
+        . '<div class="card"><h3>تضمين الودجت</h3><p>النطاقات المسموح لها (من <code>config.php</code>): <strong>'
+        . ($origins ? e(implode('، ', $origins)) : 'لا يوجد (الودجت معطّل)') . '</strong> · وضع الزوار: <strong>'
+        . (config('widget')['allow_guests'] ? 'مسموح' : 'معطل') . '</strong></p>'
+        . '<code dir="ltr">' . e('<script src="' . $base . '/assets/widget.js" data-identity="..." defer></script>') . '</code></div>'
+        . form('?p=api', '<input type="hidden" name="do" value="key">' . field('اسم مفتاح API جديد', 'name'), 'إنشاء مفتاح')
+        . table(['الاسم', 'تاريخ الإنشاء', 'الإجراء'], $list, 'لا توجد مفاتيح API بعد.')
+        . form('?p=api', '<input type="hidden" name="do" value="secret"><p class="muted">توليد مفتاح جديد لتوقيع هوية الودجت يبطل المفتاح السابق.</p>', 'توليد مفتاح توقيع الودجت')
+    );
+    break;
+
+case 'jobs':
+    require_role('admin');
+    if ($post) {
+        $do = input('do', 20);
+        if ($do === 'retry') {
+            q("UPDATE jobs SET status = 'pending', attempts = 0, available_at = ?, locked_until = 0, error = NULL WHERE id = ?", [time(), $id]);
+            flash("أُعيدت جدولة المهمة #$id.");
+        } elseif ($do === 'delete') {
+            q('DELETE FROM jobs WHERE id = ?', [$id]);
+            flash("حُذفت المهمة #$id.");
+        } elseif ($do === 'retry_all') {
+            q("UPDATE jobs SET status = 'pending', attempts = 0, available_at = ?, locked_until = 0, error = NULL WHERE status = 'failed'", [time()]);
+            flash('أُعيدت جدولة كل المهام الفاشلة.');
+        } elseif ($do === 'clear_failed') {
+            q("DELETE FROM jobs WHERE status = 'failed'");
+            flash('تم مسح المهام الفاشلة.');
+        }
+        audit('jobs.' . $do, (string)$id);
+        redirect('?p=jobs');
+    }
+    $jobs = rows('SELECT * FROM jobs ORDER BY id DESC LIMIT 100');
+    $rowsHtml = array_map(function ($j) {
+        $btns = '<form method="post" action="?p=jobs&amp;id=' . (int)$j['id'] . '" class="inline-actions">' . csrf_field()
+            . ($j['status'] === 'failed' ? '<button name="do" value="retry">إعادة</button> ' : '')
+            . '<button name="do" value="delete" class="btn-danger">حذف</button></form>';
+        return [(int)$j['id'], e($j['type']), e($j['status']), (int)$j['attempts'], e((string)($j['error'] ?? '—')), $btns];
+    }, $jobs);
+    $bulk = '<div class="card inline-actions"><form method="post" action="?p=jobs">' . csrf_field()
+        . '<button name="do" value="retry_all">إعادة كل المهام الفاشلة</button> '
+        . '<button name="do" value="clear_failed" class="btn-danger">مسح الفاشلة</button></form></div>';
+    render('مهام الخلفية', $bulk . table(['#', 'النوع', 'الحالة', 'المحاولات', 'الخطأ', 'إجراء'], $rowsHtml, 'الطابور فارغ حالياً.'));
+    break;
+
+case 'kb':
+    require_role('admin', 'agent');
+    if ($post) {
+        $do = input('do', 10);
+        if ($do === 'delete' && $id) {
+            q('DELETE FROM articles WHERE id = ?', [$id]);
+            audit('kb.delete', (string)$id);
+            flash('حُذف المقال.');
+            redirect('?p=kb');
+        }
+        $title = input('title', 190);
+        $body  = input('body', 10000);
+        $pub   = empty($_POST['published']) ? 0 : 1;
+        if ($title && $body) {
+            if ($id) q('UPDATE articles SET title = ?, body = ?, published = ? WHERE id = ?', [$title, $body, $pub, $id]);
+            else q('INSERT INTO articles (title, body, published) VALUES (?,?,?)', [$title, $body, $pub]);
+            audit('kb.save', $title);
+            flash('تم حفظ المقال.');
+        }
+        redirect('?p=kb');
+    }
+    $a   = $id ? row('SELECT * FROM articles WHERE id = ?', [$id]) : null;
+    $chk = (!$a || $a['published']) ? ' checked' : '';
+    $rowsHtml = array_map(
+        fn($x) => [
+            '<a href="?p=kb&amp;id=' . (int)$x['id'] . '">' . e($x['title']) . '</a>',
+            $x['published'] ? '<span class="badge badge-ok">منشور</span>' : '<span class="badge">مسودة</span>',
+            '<form method="post" action="?p=kb&amp;id=' . (int)$x['id'] . '">' . csrf_field() . '<input type="hidden" name="do" value="delete"><button class="btn-danger">حذف</button></form>',
+        ],
+        rows('SELECT * FROM articles ORDER BY id DESC')
+    );
+    render(
+        'قاعدة المعرفة',
+        form(
+            '?p=kb' . ($a ? "&id=$id" : ''),
+            field('العنوان', 'title', 'text', $a['title'] ?? '')
+            . field('المحتوى', 'body', 'textarea', $a['body'] ?? '')
+            . "<label class=\"inline\"><input type=\"checkbox\" name=\"published\" value=\"1\"$chk> منشور (يقرؤه المساعد الذكي)</label>",
+            $a ? 'تحديث المقال' : 'إضافة مقال'
+        )
+        . table(['العنوان', 'الحالة', ''], $rowsHtml, 'لا توجد مقالات في قاعدة المعرفة بعد.')
+    );
+    break;
+
+case 'actions':
+    require_role('admin');
+    if ($post) {
+        if (input('do', 10) === 'toggle') {
+            q('UPDATE actions SET enabled = 1 - enabled WHERE id = ?', [$id]);
+            audit('action.toggle', (string)$id);
+            redirect('?p=actions');
+        }
+        $name   = input('name', 40);
+        $url    = input('url', 500);
+        $secret = input('secret', 200);
+        $params = input('params', 200);
+        if (!preg_match('/^[a-z][a-z0-9_]{1,39}$/', $name)
+            || !preg_match('/^([a-zA-Z0-9_]{1,40}(\s*,\s*[a-zA-Z0-9_]{1,40})*)?$/', $params)
+            || !safe_target($url)
+            || strlen($secret) < 24
+            || row('SELECT id FROM actions WHERE name = ?', [$name])) {
+            flash('تحقق من المدخلات: اسم إنجليزي غير مكرر، رابط HTTPS عام، ومفتاح سري من 24 خانة على الأقل.', 'error');
+        } else {
+            q(
+                'INSERT INTO actions (name, description, url, params, secret_enc, needs_confirm, enabled) VALUES (?,?,?,?,?,?,1)',
+                [$name, input('description', 500), $url, $params, encrypt($secret), empty($_POST['needs_confirm']) ? 0 : 1]
+            );
+            audit('action.create', $name);
+            flash('تم إضافة الإجراء.');
+        }
+        redirect('?p=actions');
+    }
+    $list = array_map(
+        fn($a) => [
+            '<code class="inline-code">' . e($a['name']) . '</code>',
+            e($a['url']),
+            $a['needs_confirm'] ? 'نعم' : 'لا',
+            $a['enabled'] ? '<span class="badge badge-ok">مفعّل</span>' : '<span class="badge">معطّل</span>',
+            '<form method="post" action="?p=actions&amp;id=' . (int)$a['id'] . '">' . csrf_field() . '<input type="hidden" name="do" value="toggle"><button class="btn-outline">' . ($a['enabled'] ? 'تعطيل' : 'تفعيل') . '</button></form>',
+        ],
+        rows('SELECT * FROM actions ORDER BY id DESC')
+    );
+    render(
+        'إجراءات المساعد الخارجية',
+        '<div class="card"><p>اربط المساعد بأنظمتك الخارجية (حالة طلب، استرجاع، تفعيل خدمة...). كل طلب موقّع بـ HMAC-SHA256 ويتضمن هوية العميل من الخادم.</p></div>'
+        . form(
+            '?p=actions',
+            field('الاسم البرمجي (مثل order_status)', 'name')
+            . field('وصف متى يستخدمه المساعد', 'description')
+            . field('الرابط (HTTPS عام)', 'url', 'url')
+            . field('المعاملات مفصولة بفاصلة (مثل order_id)', 'params', 'text', '', false)
+            . field('المفتاح السري للتوقيع (24+ خانة)', 'secret', 'password')
+            . '<label class="inline"><input type="checkbox" name="needs_confirm" value="1" checked> يتطلب تأكيد العميل قبل التنفيذ (موصى به)</label>',
+            'حفظ الإجراء'
+        )
+        . table(['الاسم', 'الرابط', 'تأكيد العميل', 'الحالة', ''], $list, 'لم تُضف إجراءات بعد.')
+    );
+    break;
+
+case 'users':
+    $me = require_role('admin');
+    if ($post) {
+        if (input('do', 10) === 'toggle') {
+            if ($id !== (int)$me['id']) {
+                q('UPDATE users SET active = 1 - active WHERE id = ?', [$id]);
+                audit('user.toggle', (string)$id);
+            }
+        } else {
+            $email = mb_strtolower(input('email', 190));
+            $pw    = (string)($_POST['password'] ?? '');
+            $role  = input('role', 10);
+            if (password_problem($pw) || !filter_var($email, FILTER_VALIDATE_EMAIL) || !in_array($role, ['agent', 'admin'], true) || row('SELECT id FROM users WHERE email = ?', [$email])) {
+                flash('بيانات غير صالحة أو البريد مستخدم مسبقاً.', 'error');
+            } else {
+                q("INSERT INTO users (name, email, password_hash, role, verified, created_at) VALUES (?,?,?,?,1,?)", [input('name', 100), $email, hash_password($pw), $role, now()]);
+                audit('user.create', "$email $role");
+                flash('تمت إضافة المستخدم.');
+            }
+        }
+        redirect('?p=users');
+    }
+    $list = array_map(
+        fn($x) => [
+            e($x['name']),
+            e($x['email']),
+            e($x['role']),
+            $x['totp_enc'] ? 'مفعّلة ✔' : '—',
+            $x['active'] ? '<span class="badge badge-ok">نشط</span>' : '<span class="badge badge-err">معطّل</span>',
+            (int)$x['id'] !== (int)$me['id']
+                ? '<form method="post" action="?p=users&amp;id=' . (int)$x['id'] . '">' . csrf_field() . '<input type="hidden" name="do" value="toggle"><button class="btn-outline">' . ($x['active'] ? 'تعطيل' : 'تفعيل') . '</button></form>'
+                : '—',
+        ],
+        rows('SELECT * FROM users WHERE is_guest = 0 ORDER BY id DESC LIMIT 500')
+    );
+    render(
+        'الموظفون والعملاء',
+        form(
+            '?p=users',
+            field('الاسم', 'name')
+            . field('البريد الإلكتروني', 'email', 'email')
+            . field('كلمة المرور', 'password', 'password')
+            . '<label><span>الدور</span><select name="role"><option value="agent">موظف دعم</option><option value="admin">مدير</option></select></label>',
+            'إضافة مستخدم'
+        )
+        . table(['الاسم', 'البريد', 'الدور', '2FA', 'الحالة', ''], $list)
+    );
+    break;
+
+case 'account':
+    $u = require_role();
+    if ($post) {
+        $current = (string)($_POST['current'] ?? '');
+        if (!rate_limit('account:' . $u['id'], 10, 900) || !password_verify($current, $u['password_hash'])) {
+            flash('كلمة المرور الحالية غير صحيحة.', 'error');
+            redirect('?p=account');
+        }
+        if (input('do', 10) === 'password') {
+            $pw = (string)($_POST['password'] ?? '');
+            if ($err = password_problem($pw)) {
+                flash($err, 'error');
+            } else {
+                q('UPDATE users SET password_hash = ? WHERE id = ?', [hash_password($pw), $u['id']]);
+                q('DELETE FROM tokens WHERE user_id = ?', [$u['id']]);
+                login_session(row('SELECT * FROM users WHERE id = ?', [$u['id']]));
+                audit('password.change');
+                flash('تم تغيير كلمة المرور.');
+            }
+        } elseif (input('do', 10) === 'totp' && !$u['totp_enc']) {
+            $secret = $_SESSION['totp_new'] ?? '';
+            if ($secret && totp_match($secret, input('code', 6)) !== null) {
+                q('UPDATE users SET totp_enc = ? WHERE id = ?', [encrypt($secret), $u['id']]);
+                unset($_SESSION['totp_new']);
+                audit('2fa.on');
+                flash('تم تفعيل المصادقة الثنائية بنجاح.');
+            } else {
+                flash('رمز التحقق غير صحيح.', 'error');
+            }
+        }
+        redirect('?p=account');
+    }
+    $html = form(
+        '?p=account',
+        '<input type="hidden" name="do" value="password">'
+        . field('كلمة المرور الحالية', 'current', 'password')
+        . field('كلمة المرور الجديدة', 'password', 'password'),
+        'تغيير كلمة المرور'
+    );
+    if (!$u['totp_enc']) {
+        $_SESSION['totp_new'] ??= totp_secret();
+        $html .= form(
+            '?p=account',
+            '<input type="hidden" name="do" value="totp"><p>أضف هذا المفتاح السري يدوياً في تطبيق المصادقة (Google Authenticator / Authy):</p>'
+            . '<code dir="ltr">' . e($_SESSION['totp_new']) . '</code>'
+            . field('كلمة المرور الحالية', 'current', 'password')
+            . field('الرمز المكوّن من 6 أرقام', 'code'),
+            'تفعيل المصادقة الثنائية'
+        );
+    } else {
+        $html .= '<div class="card">المصادقة الثنائية (2FA) مفعّلة على حسابك ✔</div>';
+    }
+    render('إعدادات حسابي', $html);
+    break;
+
+case 'audit':
+    require_role('admin');
+    $qAct = input('act', 40, $_GET);
+    $sql  = $qAct !== '' ? 'SELECT * FROM audit_log WHERE action LIKE ? ORDER BY id DESC LIMIT 300' : 'SELECT * FROM audit_log ORDER BY id DESC LIMIT 300';
+    $logs = $qAct !== '' ? rows($sql, ['%' . $qAct . '%']) : rows($sql);
+    $filter = '<form method="get" action="index.php" class="card filter-bar"><input type="hidden" name="p" value="audit">'
+        . '<input type="search" name="act" value="' . e($qAct) . '" placeholder="تصفية حسب الحدث (مثل login أو ticket)…">'
+        . '<button type="submit">تصفية</button>'
+        . ($qAct !== '' ? '<a class="btn-outline" href="?p=audit">الكل</a>' : '')
+        . '</form>';
+    render(
+        'سجل التدقيق الأمني',
+        $filter . table(
+            ['الوقت (UTC)', 'المستخدم', 'الحدث', 'التفاصيل', 'IP'],
+            array_map(fn($a) => [e($a['created_at']), e($a['user_id'] ?? '—'), e($a['action']), e($a['detail']), e($a['ip'])], $logs)
+        )
+    );
+    break;
+
+default:
+    abort(404, 'الصفحة غير موجودة.');
+}

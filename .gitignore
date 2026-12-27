@@ -1,0 +1,30 @@
+# إعدادات وقاعدة بيانات
+.env
+config.php
+includes/config.php
+includes/db.php
+
+# مفاتيح التوقيع
+private-key*.txt
+*.key
+*.pem
+
+# ملفات مرفوعة وكاش وسجلات
+uploads/*
+!uploads/.gitkeep
+cache/*
+!cache/.gitkeep
+logs/*
+!logs/.gitkeep
+*.log
+
+# حزم وملفات نظام
+vendor/
+composer.lock
+.DS_Store
+Thumbs.db
+
+# نسخ الإصدارات
+release.zip
+release.zip.sig
+*.zip
