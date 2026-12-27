@@ -45,6 +45,16 @@ function migrate(): void
     if (!$has('users', 'ai_model')) db()->exec('ALTER TABLE users ADD COLUMN ai_model VARCHAR(150)');
     if (!$has('tickets', 'assigned_to')) db()->exec('ALTER TABLE tickets ADD COLUMN assigned_to INT');
 
+    if (!$has('articles', 'staff_only')) db()->exec('ALTER TABLE articles ADD COLUMN staff_only INT NOT NULL DEFAULT 0');
+
+    db()->exec("CREATE TABLE IF NOT EXISTS categories (id $pk, name VARCHAR(60) NOT NULL)$tail");
+    db()->exec("CREATE TABLE IF NOT EXISTS canned (id $pk, title VARCHAR(100) NOT NULL, body TEXT NOT NULL)$tail");
+    foreach (['category_id', 'rating'] as $c) {
+        if (!$has('tickets', $c)) db()->exec("ALTER TABLE tickets ADD COLUMN $c INT NOT NULL DEFAULT 0");
+    }
+
+    if (!$has('tickets', 'product')) db()->exec("ALTER TABLE tickets ADD COLUMN product VARCHAR(100) NOT NULL DEFAULT ''");
+
     $indexes = [
         'tickets_user'   => 'tickets (user_id)',
         'tickets_status' => 'tickets (status, updated_at)',

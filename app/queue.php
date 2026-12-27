@@ -38,6 +38,8 @@ function run_job(array $job): void
         if ($job['type'] === 'mail') {
             [$to, $subject, $body] = json_decode(decrypt((string)$p['enc']), true);
             deliver_mail($to, $subject, $body);
+        } elseif ($job['type'] === 'tg') {
+            telegram_send((string)$p['text']);
         } elseif ($job['type'] === 'ai') {
             $ticket = (int)$p['ticket'];
             if ((int)$job['attempts'] > 1) {
@@ -61,7 +63,7 @@ function run_job(array $job): void
     }
 }
 
-function work_one(array $types = ['mail', 'ai']): bool
+function work_one(array $types = ['mail', 'tg', 'ai']): bool
 {
     if (in_array('ai', $types, true) && !license_valid()) {
         $types = array_values(array_diff($types, ['ai']));
@@ -77,6 +79,6 @@ function flush_inline(): void
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
     if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
     elseif (function_exists('litespeed_finish_request')) litespeed_finish_request();
-    try { for ($i = 0; $i < 10 && work_one(['mail']); $i++); }
+    try { for ($i = 0; $i < 10 && work_one(['mail', 'tg']); $i++); }
     catch (Throwable $ex) { error_log('queue: ' . $ex->getMessage()); }
 }

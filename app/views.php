@@ -12,7 +12,7 @@
 declare(strict_types=1);
 
 const STATUS   = ['open' => 'مفتوحة', 'escalated' => 'لدى المختصين', 'resolved' => 'محلولة', 'closed' => 'مغلقة'];
-const PRIORITY = ['low' => 'منخفضة', 'normal' => 'عادية', 'high' => 'عالية', 'urgent' => 'عاجلة'];
+const PRIORITY = ['low' => 'منخفضة', 'normal' => 'متوسطة', 'high' => 'عالية', 'urgent' => 'عاجلة'];
 
 function badge(string $group, string $code, string $label): string
 {
@@ -32,6 +32,7 @@ function render(string $title, string $body, string $subtitle = ''): void
             $links += [
                 'kb'      => 'قاعدة المعرفة',
                 'actions' => 'إجراءات المساعد',
+                'setup'   => 'الأقسام والأدوات',
                 'users'   => 'الموظفون والعملاء',
                 'ai'      => 'نماذج الذكاء',
                 'mail'    => 'إعدادات البريد',
@@ -76,6 +77,11 @@ function render(string $title, string $body, string $subtitle = ''): void
         $flashHtml = '<div class="flash flash-' . e($type) . '">' . e($msg) . '</div>';
     }
 
+    $chat = !$u || !license_valid() ? '' : '<div id="assistant"><section class="as-panel" hidden><div class="as-head">المساعد الذكي</div>'
+        . '<div class="as-log" aria-live="polite"><p class="as-msg bot">أهلاً، كيف أساعدك؟</p></div>'
+        . '<form>' . csrf_field() . '<input type="text" name="message" maxlength="1000" placeholder="اكتب سؤالك" aria-label="سؤالك" autocomplete="off"><button type="submit">إرسال</button></form></section>'
+        . '<button type="button" class="as-btn" aria-expanded="false" aria-label="المساعد الذكي">💬</button></div>'
+        . '<script src="assets/assistant.js?v=' . rawurlencode(APP_VERSION) . '" defer></script>';
     $headClass = $u ? 'side' : 'top';
     $toggleBtn = $u ? '<button type="button" class="menu-toggle" id="menuToggle" aria-label="القائمة">☰</button>' : '';
     $subHtml   = $subtitle !== '' ? '<p class="subtitle">' . e($subtitle) . '</p>' : '';
@@ -85,7 +91,7 @@ function render(string $title, string $body, string $subtitle = ''): void
         . '<title>' . e($title) . ' — ' . e(config('app_name')) . '</title>'
         . '<link rel="stylesheet" href="assets/style.css?v=' . rawurlencode(APP_VERSION) . '">' . $qrScript . '<script src="assets/poll.js" defer></script></head><body>'
         . "<header class=\"$headClass\"><div class=\"brand\"><strong>" . e(config('app_name')) . "</strong>$toggleBtn</div><nav id=\"sideNav\">$nav</nav></header>"
-        . "<main><div class=\"page-head\"><h1>" . e($title) . "</h1>$subHtml</div>$flashHtml$body</main></body></html>";
+        . "<main><div class=\"page-head\"><h1>" . e($title) . "</h1>$subHtml</div>$flashHtml$body</main>$chat</body></html>";
 }
 
 function form(string $action, string $inner, string $button = 'حفظ', string $extraClass = ''): string

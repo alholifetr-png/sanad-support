@@ -193,7 +193,9 @@ case 'tickets':
         if (!rate_limit('ticket:' . $u['id'], 10, 3600)) abort(429, 'أنشأت تذاكر كثيرة. حاول لاحقاً.');
         [$files, $err] = read_uploads((int)$u['id']);
         if ($err) { flash($err, 'error'); redirect('?p=tickets'); }
-        $tid = create_ticket((int)$u['id'], $subject, $body, $files);
+        $cat = (int)input('category', 10);
+        $prio = input('priority', 10);
+        $tid = create_ticket((int)$u['id'], $subject, $body, $files, isset(categories()[$cat]) ? $cat : 0, in_array($prio, ['low', 'normal', 'high'], true) ? $prio : 'normal', input('product', 100));
         redirect("?p=ticket&id=$tid");
     }
 
@@ -263,7 +265,7 @@ case 'tickets':
         $body .= $tabs;
     } else {
         $body .= '<details class="card new-ticket-box"' . ($totalRows === 0 ? ' open' : '') . '><summary>＋ فتح تذكرة دعم جديدة</summary>'
-            . form('?p=tickets', field('الموضوع', 'subject') . field('اشرح المشكلة بالتفصيل', 'body', 'textarea') . files_field(), 'إرسال التذكرة', 'inner-form')
+            . form('?p=tickets', field('الموضوع', 'subject') . field('المنتج والإصدار', 'product', 'text', '', false, 'مثال: سَنَد 2.8.0') . '<div class="row-3"><label><span>القسم</span><select name="category">' . options(categories(), 0, 'غير متأكد، يحدده المساعد') . '</select></label><label><span>الأهمية</span><select name="priority">' . options(array_diff_key(PRIORITY, ['urgent' => 1]), 'normal') . '</select></label></div>' . field('اشرح المشكلة بالتفصيل', 'body', 'textarea') . files_field(), 'إرسال التذكرة', 'inner-form')
             . '</details>';
     }
 
@@ -282,8 +284,11 @@ case 'tickets':
     $head = $staff
         ? ['#', 'الموضوع', 'العميل', 'الحالة', 'الأولوية', 'المكلّف', 'آخر تحديث (UTC)']
         : ['#', 'الموضوع', 'الحالة', 'الأولوية', 'آخر تحديث (UTC)'];
-    $rowsHtml = array_map(function ($t) use ($staff) {
-        $link = '<a href="?p=ticket&amp;id=' . (int)$t['id'] . '">' . e($t['subject']) . '</a>';
+    $cats = categories();
+    $rowsHtml = array_map(function ($t) use ($staff, $cats) {
+        $link = '<a href="?p=ticket&amp;id=' . (int)$t['id'] . '">' . e($t['subject']) . '</a>'
+            . (isset($cats[$t['category_id']]) ? ' <span class="badge">' . e($cats[$t['category_id']]) . '</span>' : '')
+            . ($staff && is_late($t) ? ' <span class="badge badge-err">متأخرة</span>' : '');
         $st   = badge('status', $t['status'], STATUS[$t['status']] ?? $t['status']);
         $pr   = badge('prio', $t['priority'], PRIORITY[$t['priority']] ?? $t['priority']);
         return $staff
@@ -314,7 +319,21 @@ case 'ticket':
 
     if ($post) {
         $do = input('do', 20);
-        if ($do === 'draft' && $staff && $t['status'] !== 'closed') {
+        if ($do === 'article' && $staff) {
+            if (!license_valid() || !rate_limit('draft:' . $u['id'], 20, 600)) abort(429, 'تمهّل قليلاً.');
+            try {
+                q('INSERT INTO articles (title, body, published, staff_only) VALUES (?,?,0,1)', [mb_substr($t['subject'], 0, 190), ai_article($t)]);
+                flash('حُفظت مسودة للموظفين في قاعدة المعرفة. راجعها ثم انشرها.');
+            } catch (Throwable $ex) {
+                error_log('article: ' . $ex->getMessage());
+                flash('تعذر توليد المقال.', 'error');
+            }
+        } elseif ($do === 'canned' && $staff) {
+            $_SESSION['draft'][$id] = (string)(row('SELECT body FROM canned WHERE id = ?', [(int)input('canned', 10)])['body'] ?? '');
+        } elseif ($do === 'rate' && !$staff && in_array($t['status'], ['resolved', 'closed'], true)) {
+            q('UPDATE tickets SET rating = ? WHERE id = ?', [max(1, min(5, (int)input('rating', 1))), $id]);
+            flash('شكراً على تقييمك.');
+        } elseif ($do === 'draft' && $staff && $t['status'] !== 'closed') {
             if (!license_valid() || !rate_limit('draft:' . $u['id'], 20, 600)) abort(429, 'تمهّل قليلاً.');
             try {
                 $_SESSION['draft'][$id] = ai_draft($t);
@@ -338,6 +357,8 @@ case 'ticket':
             $validAgent = $asgn > 0 && row("SELECT id FROM users WHERE id = ? AND role IN ('agent','admin') AND active = 1", [$asgn]) ? $asgn : null;
             q('UPDATE tickets SET status = ?, priority = ?, assigned_to = ?, updated_at = ? WHERE id = ?', [$s, $pr, $validAgent, now(), $id]);
             if ($s !== 'open') cancel_confirmations($id);
+            $cat = (int)input('category', 10);
+            q('UPDATE tickets SET category_id = ? WHERE id = ?', [isset(categories()[$cat]) ? $cat : 0, $id]);
             audit('ticket.update', "#$id status=$s prio=$pr assign=" . ($validAgent ?? 'none'));
             flash('تم تحديث بيانات التذكرة.');
         } elseif ($do === 'close' && !$staff && $t['status'] !== 'closed') {
@@ -372,6 +393,7 @@ case 'ticket':
     $html = '<div class="card ticket-meta">'
         . '<div><span>الحالة:</span> ' . badge('status', $t['status'], STATUS[$t['status']] ?? $t['status']) . '</div>'
         . '<div><span>الأولوية:</span> ' . badge('prio', $t['priority'], PRIORITY[$t['priority']] ?? $t['priority']) . '</div>'
+        . ($t['product'] !== '' ? '<div><span>المنتج:</span> ' . e($t['product']) . '</div>' : '')
         . ($staff ? '<div><span>العميل:</span> <strong>' . e($t['customer_name']) . '</strong> <small>(' . e($t['customer_email']) . ')</small></div>' : '')
         . ($staff ? '<div><span>الموظف المكلّف:</span> ' . e($t['agent_name'] ?: 'غير معيّن') . '</div>' : '')
         . '<div><span>آخر تحديث:</span> <small>' . e($t['updated_at']) . ' UTC</small></div>'
@@ -418,6 +440,9 @@ case 'ticket':
     if ($t['status'] !== 'closed') {
         $draft = (string)($_SESSION['draft'][$id] ?? '');
         unset($_SESSION['draft'][$id]);
+        if ($staff && ($list = array_column(rows('SELECT id, title FROM canned ORDER BY title'), 'title', 'id'))) {
+            $html .= form("?p=ticket&id=$id", '<input type="hidden" name="do" value="canned"><label><span>رد جاهز</span><select name="canned">' . options($list, 0) . '</select></label>', 'إدراج في الرد', 'compact-form');
+        }
         if ($staff) $html .= form("?p=ticket&id=$id", '<input type="hidden" name="do" value="draft">', '✨ اقترح رداً بالذكاء', 'compact-form');
         $html .= form(
             "?p=ticket&id=$id",
@@ -443,6 +468,7 @@ case 'ticket':
             '<input type="hidden" name="do" value="update_meta"><div class="row-3">'
             . "<label><span>الحالة</span><select name=\"status\">$selS</select></label>"
             . "<label><span>الأولوية</span><select name=\"priority\">$selP</select></label>"
+            . '<label><span>القسم</span><select name="category">' . options(categories(), $t['category_id'], 'بدون قسم') . '</select></label>'
             . "<label><span>تعيين لموظف</span><select name=\"assigned_to\">$selA</select></label>"
             . '</div>',
             'تحديث التذكرة'
@@ -451,7 +477,42 @@ case 'ticket':
         $html .= form("?p=ticket&id=$id", '<input type="hidden" name="do" value="close"><p class="muted">إذا انتهت حاجتك يمكنك إغلاق التذكرة.</p>', 'إغلاق التذكرة', 'compact-form');
     }
 
+    if ($staff && in_array($t['status'], ['resolved', 'closed'], true)) {
+        $html .= form("?p=ticket&id=$id", '<input type="hidden" name="do" value="article">', 'حوّل الحل إلى مقال', 'compact-form');
+    }
+    if (!$staff && !$t['rating'] && in_array($t['status'], ['resolved', 'closed'], true)) {
+        $html .= form("?p=ticket&id=$id", '<input type="hidden" name="do" value="rate"><label><span>كيف تقيّم الدعم؟</span><select name="rating">' . options([5 => 'ممتاز', 4 => 'جيد جداً', 3 => 'جيد', 2 => 'ضعيف', 1 => 'سيئ'], 5) . '</select></label>', 'إرسال التقييم', 'compact-form');
+    }
     render("#$id — {$t['subject']}", $html);
+    break;
+
+case 'assistant':
+    $u = require_role();
+    header('Content-Type: application/json; charset=utf-8');
+    $msg = input('message', 1000);
+    if (!$post || $msg === '' || !rate_limit('chat:' . $u['id'], 15, 300)) {
+        echo json_encode(['error' => 'تمهّل قليلاً ثم أعد المحاولة.'], JSON_UNESCAPED_UNICODE);
+        break;
+    }
+    $history = ($_SESSION['chat_uid'] ?? 0) === (int)$u['id'] ? $_SESSION['chat'] : [];
+    $history[] = ['role' => 'user', 'content' => $msg];
+    session_write_close();
+    try {
+        $reply = assistant_reply($u, $history);
+    } catch (Throwable $ex) {
+        error_log('assistant: ' . $ex->getMessage());
+        echo json_encode(['error' => 'المساعد غير متاح حالياً. افتح تذكرة وسنرد عليك.'], JSON_UNESCAPED_UNICODE);
+        break;
+    }
+    session_start();
+    $history[] = ['role' => 'assistant', 'content' => $reply];
+    $_SESSION['chat'] = array_slice($history, -10);
+    $_SESSION['chat_uid'] = (int)$u['id'];
+    echo json_encode(['reply' => $reply], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    break;
+
+case 'setup':
+    setup_page($post);
     break;
 
 case 'poll':
@@ -485,6 +546,7 @@ case 'dashboard':
         'بانتظار المختصين'       => $n("tickets WHERE status = 'escalated'"),
         'محلولة ومغلقة'          => $n("tickets WHERE status IN ('resolved','closed')"),
         'نسبة الاكتفاء بالذكاء'  => $aiRate,
+        'متوسط تقييم العملاء'     => ($avg = row('SELECT AVG(rating) a FROM tickets WHERE rating > 0')['a']) ? round((float)$avg, 1) . ' / 5' : '—',
         'العملاء المسجلون'       => $n("users WHERE role = 'customer' AND is_guest = 0"),
         'الموظفون'               => $n("users WHERE role <> 'customer'"),
         'ردود الذكاء / الموظفين' => $n("messages WHERE kind = 'ai'") . ' / ' . $n("messages WHERE kind = 'agent'"),
@@ -992,9 +1054,10 @@ case 'kb':
         $title = input('title', 190);
         $body  = input('body', 10000);
         $pub   = empty($_POST['published']) ? 0 : 1;
+        $only  = empty($_POST['staff_only']) ? 0 : 1;
         if ($title && $body) {
-            if ($id) q('UPDATE articles SET title = ?, body = ?, published = ? WHERE id = ?', [$title, $body, $pub, $id]);
-            else q('INSERT INTO articles (title, body, published) VALUES (?,?,?)', [$title, $body, $pub]);
+            if ($id) q('UPDATE articles SET title = ?, body = ?, published = ?, staff_only = ? WHERE id = ?', [$title, $body, $pub, $only, $id]);
+            else q('INSERT INTO articles (title, body, published, staff_only) VALUES (?,?,?,?)', [$title, $body, $pub, $only]);
             audit('kb.save', $title);
             flash('تم حفظ المقال.');
         }
@@ -1005,7 +1068,7 @@ case 'kb':
     $rowsHtml = array_map(
         fn($x) => [
             '<a href="?p=kb&amp;id=' . (int)$x['id'] . '">' . e($x['title']) . '</a>',
-            $x['published'] ? '<span class="badge badge-ok">منشور</span>' : '<span class="badge">مسودة</span>',
+            ($x['published'] ? '<span class="badge badge-ok">منشور</span>' : '<span class="badge">مسودة</span>') . ($x['staff_only'] ? ' <span class="badge badge-prio-high">للموظفين</span>' : ''),
             '<form method="post" action="?p=kb&amp;id=' . (int)$x['id'] . '">' . csrf_field() . '<input type="hidden" name="do" value="delete"><button class="btn-danger">حذف</button></form>',
         ],
         rows('SELECT * FROM articles ORDER BY id DESC')
@@ -1016,7 +1079,8 @@ case 'kb':
             '?p=kb' . ($a ? "&id=$id" : ''),
             field('العنوان', 'title', 'text', $a['title'] ?? '')
             . field('المحتوى', 'body', 'textarea', $a['body'] ?? '')
-            . "<label class=\"inline\"><input type=\"checkbox\" name=\"published\" value=\"1\"$chk> منشور (يقرؤه المساعد الذكي)</label>",
+            . "<label class=\"inline\"><input type=\"checkbox\" name=\"published\" value=\"1\"$chk> منشور (يقرؤه المساعد الذكي)</label>"
+            . '<label class="inline"><input type="checkbox" name="staff_only" value="1"' . (!empty($a['staff_only']) ? ' checked' : '') . '> للموظفين فقط (لا يراه مساعد العميل)</label>',
             $a ? 'تحديث المقال' : 'إضافة مقال'
         )
         . table(['العنوان', 'الحالة', ''], $rowsHtml, 'لا توجد مقالات في قاعدة المعرفة بعد.')

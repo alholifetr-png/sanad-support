@@ -36,13 +36,14 @@ function answer_pending(int $ticketId): bool
     return ($last['kind'] ?? '') === 'customer';
 }
 
-function create_ticket(int $userId, string $subject, string $body, array $files = []): int
+function create_ticket(int $userId, string $subject, string $body, array $files = [], int $cat = 0, string $prio = 'normal', string $product = ''): int
 {
     q(
-        "INSERT INTO tickets (user_id, subject, status, priority, created_at, updated_at) VALUES (?,?,'open','normal',?,?)",
-        [$userId, $subject, now(), now()]
+        "INSERT INTO tickets (user_id, subject, status, priority, category_id, created_at, updated_at) VALUES (?,?,'open',?,?,?,?)",
+        [$userId, $subject, $prio, $cat, now(), now()]
     );
     $tid = (int)db()->lastInsertId();
+    if ($product !== '') q('UPDATE tickets SET product = ? WHERE id = ?', [$product, $tid]);
     save_uploads($files, $tid, add_message($tid, $userId, 'customer', $body));
     request_answer($tid);
     return $tid;

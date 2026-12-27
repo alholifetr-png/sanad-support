@@ -105,6 +105,12 @@ function ai_call(array $payload): array
             $msgs[] = $m;
             continue;
         }
+        if (in_array('image', array_map(fn($b) => ((array)$b)['type'] ?? '', $m['content']), true)) {
+            $msgs[] = ['role' => 'user', 'content' => array_map(fn($b) => $b['type'] === 'image'
+                ? ['type' => 'image_url', 'image_url' => ['url' => 'data:' . $b['source']['media_type'] . ';base64,' . $b['source']['data']]]
+                : $b, $m['content'])];
+            continue;
+        }
         $text  = '';
         $calls = [];
         foreach ($m['content'] as $b) {

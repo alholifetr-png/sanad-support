@@ -232,6 +232,7 @@ function notify_customer(int $ticketId): void
 function notify_staff(int $ticketId, string $what): void
 {
     if (!rate_limit("notify-staff:$ticketId", 1, 600)) return;
+    telegram_notify("$what: تذكرة #$ticketId\n" . app_link("p=ticket&id=$ticketId"));
     foreach (rows("SELECT email FROM users WHERE role IN ('agent','admin') AND active = 1") as $u) {
         send_mail(
             $u['email'],

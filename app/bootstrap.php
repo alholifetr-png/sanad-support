@@ -26,6 +26,8 @@ foreach ([
     'license',
     'updater',
     'dashboard',
+    'assistant',
+    'extras',
 ] as $f) {
     require_once __DIR__ . "/$f.php";
 }
