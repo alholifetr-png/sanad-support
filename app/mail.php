@@ -4,8 +4,8 @@
  *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
  *  --------------------------------------------------------------------
  *  File        : mail.php
- *  Description : محرك البريد والإشعارات (Brevo API / SMTP / Mail / Log)
- *  Version     : 3.0.0
+ *  Description : محرك البريد الإلكتروني، القوالب الاحترافية HTML، والإشعارات
+ *  Version     : 3.0.3
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -34,24 +34,167 @@ function mail_config(): array
     return $m;
 }
 
-/** يضع الرسالة في الطابور. المحتوى مشفّر لأنه قد يحمل روابط استعادة. */
-function send_mail(string $to, string $subject, string $body): void
+/** لون الثيم المناسب لرسائل البريد المتجاوبة */
+function email_accent_color(): string
 {
-    dispatch('mail', ['enc' => encrypt(json_encode([$to, $subject, $body], JSON_UNESCAPED_UNICODE))]);
+    return match (brand('theme')) {
+        'royal'   => '#2347c5',
+        'indigo'  => '#4f46e5',
+        'slate'   => '#334155',
+        'amber'   => '#b45309',
+        'crimson' => '#9f1239',
+        default   => '#0f6e68',
+    };
+}
+
+/**
+ * قالب بريد إلكتروني مؤسسي متجاوب (RTL) متوافق مع Gmail و Outlook و Apple Mail
+ *
+ * @param array{
+ *   greeting?: string,
+ *   meta?: array<string, string>,
+ *   btn_text?: string,
+ *   btn_url?: string,
+ *   note?: string,
+ *   badge?: string
+ * } $opts
+ */
+function email_template(string $title, string $message, array $opts = []): string
+{
+    $bName   = brand_name();
+    $siteNm  = brand('site_name');
+    $siteUrl = brand_site_url();
+    $hours   = brand('hours');
+    $accent  = email_accent_color();
+    $footer  = brand('footer') ?: ('© ' . gmdate('Y') . ' ' . ($siteNm !== '' ? $siteNm : $bName) . ' — جميع الحقوق محفوظة.');
+
+    $greetingHtml = !empty($opts['greeting'])
+        ? '<p style="margin:0 0 12px;font-size:15px;font-weight:700;color:#132229;">' . e($opts['greeting']) . '</p>'
+        : '';
+
+    $badgeHtml = !empty($opts['badge'])
+        ? '<div style="display:inline-block;margin:0 0 14px;padding:4px 12px;border-radius:999px;background:#eef6f5;color:' . $accent . ';font-size:12px;font-weight:700;">' . e($opts['badge']) . '</div>'
+        : '';
+
+    $bodyHtml = '<p style="margin:0 0 16px;font-size:15px;line-height:1.8;color:#2c3e47;">'
+        . nl2br(e(trim($message)))
+        . '</p>';
+
+    $metaHtml = '';
+    if (!empty($opts['meta']) && is_array($opts['meta'])) {
+        $rows = '';
+        foreach ($opts['meta'] as $k => $v) {
+            $rows .= '<tr>'
+                . '<td style="padding:8px 12px;border-bottom:1px solid #e6edf0;font-size:13px;color:#5a6c75;font-weight:700;width:34%;">' . e((string)$k) . '</td>'
+                . '<td style="padding:8px 12px;border-bottom:1px solid #e6edf0;font-size:13px;color:#132229;">' . e((string)$v) . '</td>'
+                . '</tr>';
+        }
+        $metaHtml = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:16px 0;background:#f8fafb;border:1px solid #e2eaee;border-radius:10px;border-collapse:collapse;">'
+            . $rows . '</table>';
+    }
+
+    $btnHtml = '';
+    if (!empty($opts['btn_text']) && !empty($opts['btn_url'])) {
+        $url = (string)$opts['btn_url'];
+        $btnHtml = '<div style="margin:22px 0 16px;text-align:center;">'
+            . '<a href="' . e($url) . '" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:' . $accent . ';color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;padding:12px 28px;border-radius:8px;">'
+            . e((string)$opts['btn_text'])
+            . '</a></div>'
+            . '<div style="margin:0 0 16px;padding:10px 12px;background:#f8fafb;border:1px dashed #cfdbe0;border-radius:8px;font-size:12px;color:#5a6c75;word-break:break-all;direction:ltr;text-align:left;">'
+            . '<div style="direction:rtl;text-align:right;margin-bottom:4px;font-weight:600;">أو انسخ الرابط التالي في متصفحك:</div>'
+            . '<a href="' . e($url) . '" style="color:' . $accent . ';text-decoration:underline;">' . e($url) . '</a>'
+            . '</div>';
+    }
+
+    $noteHtml = !empty($opts['note'])
+        ? '<div style="margin:16px 0 0;padding:12px 14px;background:#fff8eb;border-right:4px solid #d99b26;border-radius:6px;font-size:13px;line-height:1.7;color:#7a4b00;">'
+          . e((string)$opts['note']) . '</div>'
+        : '';
+
+    $siteLinkHtml = $siteUrl !== ''
+        ? ' · <a href="' . e($siteUrl) . '" style="color:' . $accent . ';text-decoration:none;">' . e($siteNm !== '' ? $siteNm : 'الموقع الرئيسي') . '</a>'
+        : '';
+
+    return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        . '<title>' . e($title) . '</title></head>'
+        . '<body style="margin:0;padding:0;background:#f1f5f7;font-family:Tahoma,Arial,sans-serif;color:#132229;">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f7;padding:24px 12px;">'
+        . '<tr><td align="center">'
+        . '<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border:1px solid #dde5ea;border-radius:14px;overflow:hidden;">'
+        . '<tr><td style="background:' . $accent . ';padding:20px 24px;color:#ffffff;">'
+        . '<div style="font-size:19px;font-weight:800;line-height:1.3;">' . e($bName) . '</div>'
+        . ($siteNm !== '' ? '<div style="font-size:12px;opacity:.88;margin-top:3px;">' . e($siteNm) . '</div>' : '')
+        . '</td></tr>'
+        . '<tr><td style="padding:26px 24px;">'
+        . $badgeHtml
+        . '<h1 style="margin:0 0 14px;font-size:19px;line-height:1.4;color:#132229;">' . e($title) . '</h1>'
+        . $greetingHtml
+        . $bodyHtml
+        . $metaHtml
+        . $btnHtml
+        . $noteHtml
+        . '</td></tr>'
+        . '<tr><td style="background:#f8fafb;padding:16px 24px;border-top:1px solid #e6edf0;font-size:12px;line-height:1.7;color:#5a6c75;text-align:center;">'
+        . '<div>' . e($hours) . '</div>'
+        . '<div style="margin-top:4px;font-weight:600;color:#2c3e47;">' . e($footer) . $siteLinkHtml . '</div>'
+        . '<div style="margin-top:4px;font-size:11px;color:#82949d;">مدعوم بنظام ' . e(APP_PRODUCT) . ' · ' . e(APP_VENDOR) . '</div>'
+        . '</td></tr>'
+        . '</table>'
+        . '</td></tr></table></body></html>';
+}
+
+/** يضع الرسالة في الطابور. المحتوى مشفّر لأنه قد يحمل روابط استعادة. */
+function send_mail(string $to, string $subject, string $body, ?string $html = null): void
+{
+    $payload = $html !== null ? [$to, $subject, $body, $html] : [$to, $subject, $body];
+    dispatch('mail', ['enc' => encrypt(json_encode($payload, JSON_UNESCAPED_UNICODE))]);
+}
+
+/**
+ * إرسال فوري لرسائل الحساب الحساسة (استعادة كلمة المرور، التفعيل، الدعوة) في الوضع المباشر،
+ * مع الرجوع للطابور فقط عند تفعيل وضع worker. يوثق الأخطاء في audit_log دون إيقاف الطلب.
+ */
+function send_mail_now(string $to, string $subject, string $body, ?string $html = null): bool
+{
+    if (queued()) {
+        send_mail($to, $subject, $body, $html);
+        return true;
+    }
+    try {
+        deliver_mail($to, $subject, $body, $html);
+        return true;
+    } catch (Throwable $ex) {
+        error_log("mail_now ($to): " . $ex->getMessage());
+        audit('mail.fail', mb_substr($to . ' — ' . $ex->getMessage(), 0, 500));
+        return false;
+    }
 }
 
 /** إرسال فوري لتجربة الإعدادات من لوحة التحكم */
 function send_test_mail(string $to): void
 {
-    deliver_mail(
-        $to,
-        'رسالة اختبار من ' . brand_name(),
-        "مرحباً،\n\nهذه رسالة تجريبية من «" . brand_name() . "» للتأكد من عمل إعدادات البريد الإلكتروني بنجاح.\nالوقت (UTC): " . now()
+    $bName   = brand_name();
+    $subject = 'رسالة اختبار احترافية من ' . $bName;
+    $text    = "مرحباً،\n\nهذه رسالة تجريبية للتأكد من عمل إعدادات البريد الإلكتروني في «{$bName}» بنجاح.\nالوقت (UTC): " . now();
+    $html    = email_template(
+        'تم التحقق من إعدادات البريد بنجاح',
+        "هذه رسالة تجريبية للتأكد من سلامة الربط البريدي وقالب الإشعارات المخصص لهوية «{$bName}».",
+        [
+            'greeting' => 'مرحباً،',
+            'badge'    => 'اختبار اتصال البريد',
+            'meta'     => [
+                'مركز الدعم'     => $bName,
+                'مزود الإرسال'   => (string)mail_config()['driver'],
+                'وقت الاختبار'   => now() . ' UTC',
+            ],
+            'note'     => 'إذا وصلتك هذه الرسالة بالتنسيق الكامل فهذا يعني أن خادم البريد جاهز لإرسال التذاكر ورسائل استعادة الحساب.',
+        ]
     );
+    deliver_mail($to, $subject, $text, $html);
 }
 
-/** الإرسال الفعلي (يستدعيه الطابور). يرمي استثناءً عند الفشل ليُعاد المحاولة. */
-function deliver_mail(string $to, string $subject, string $body): void
+/** الإرسال الفعلي (يستدعيه الطابور أو الإرسال المباشر). يرمي استثناءً عند الفشل. */
+function deliver_mail(string $to, string $subject, string $body, ?string $html = null): void
 {
     $m    = mail_config();
     $from = (string)$m['from'];
@@ -59,6 +202,10 @@ function deliver_mail(string $to, string $subject, string $body): void
         if (preg_match('/[\r\n<>]/', $addr) || !filter_var($addr, FILTER_VALIDATE_EMAIL)) {
             throw new RuntimeException('عنوان البريد غير صالح: ' . $addr);
         }
+    }
+
+    if ($html === null || trim($html) === '') {
+        $html = email_template($subject, $body);
     }
 
     if ($m['driver'] === 'log') {
@@ -70,19 +217,28 @@ function deliver_mail(string $to, string $subject, string $body): void
 
     $m = brevo_route($m);
     if ($m['driver'] === 'brevo') {
-        brevo_send($m, $from, $to, $subject, $body);
+        brevo_send($m, $from, $to, $subject, $body, $html);
         return;
     }
 
-    $enc = fn(string $s) => '=?UTF-8?B?' . base64_encode(str_replace(["\r", "\n"], ' ', $s)) . '?=';
-    $headers = [
+    $enc      = fn(string $s) => '=?UTF-8?B?' . base64_encode(str_replace(["\r", "\n"], ' ', $s)) . '?=';
+    $boundary = 'sanad_' . bin2hex(random_bytes(12));
+    $headers  = [
         'From: ' . $enc(brand_name()) . " <$from>",
+        "Reply-To: <$from>",
         'MIME-Version: 1.0',
-        'Content-Type: text/plain; charset=UTF-8',
-        'Content-Transfer-Encoding: base64',
+        'Content-Type: multipart/alternative; boundary="' . $boundary . '"',
         'Auto-Submitted: auto-generated',
     ];
-    $content = rtrim(chunk_split(base64_encode($body), 76, "\r\n"));
+    $content = "--$boundary\r\n"
+        . "Content-Type: text/plain; charset=UTF-8\r\n"
+        . "Content-Transfer-Encoding: base64\r\n\r\n"
+        . rtrim(chunk_split(base64_encode($body), 76, "\r\n")) . "\r\n"
+        . "--$boundary\r\n"
+        . "Content-Type: text/html; charset=UTF-8\r\n"
+        . "Content-Transfer-Encoding: base64\r\n\r\n"
+        . rtrim(chunk_split(base64_encode($html), 76, "\r\n")) . "\r\n"
+        . "--$boundary--\r\n";
 
     if ($m['driver'] === 'mail') {
         if (!mail($to, $enc($subject), $content, implode("\r\n", $headers), '-f' . escapeshellarg($from))) {
@@ -126,7 +282,7 @@ function brevo_route(array $m): array
     return $m;
 }
 
-function brevo_send(array $m, string $from, string $to, string $subject, string $body): void
+function brevo_send(array $m, string $from, string $to, string $subject, string $body, string $html): void
 {
     $key = (string)($m['brevo_key'] ?? '');
     if ($key === '') {
@@ -134,9 +290,11 @@ function brevo_send(array $m, string $from, string $to, string $subject, string 
     }
     $payload = json_encode([
         'sender'      => ['name' => brand_name(), 'email' => $from],
+        'replyTo'     => ['email' => $from, 'name' => brand_name()],
         'to'          => [['email' => $to]],
         'subject'     => str_replace(["\r", "\n"], ' ', $subject),
         'textContent' => $body,
+        'htmlContent' => $html,
     ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
 
     $ch = curl_init('https://api.brevo.com/v3/smtp/email');
@@ -222,24 +380,63 @@ function app_link(string $query): string
 
 function notify_customer(int $ticketId): void
 {
-    $u = row('SELECT u.email, u.is_guest, u.active FROM tickets t JOIN users u ON u.id = t.user_id WHERE t.id = ?', [$ticketId]);
-    if (!$u || $u['is_guest'] || !$u['active']) return;
-    send_mail(
-        $u['email'],
-        '[' . brand_name() . "] رد جديد على تذكرتك #$ticketId",
-        "وصل رد جديد على تذكرتك #$ticketId في " . brand_name() . ".\n\n" . app_link("p=ticket&id=$ticketId")
+    $row = row(
+        'SELECT u.name, u.email, u.is_guest, u.active, t.subject, t.status
+         FROM tickets t JOIN users u ON u.id = t.user_id WHERE t.id = ?',
+        [$ticketId]
     );
+    if (!$row || $row['is_guest'] || !$row['active']) return;
+
+    $link    = app_link("p=ticket&id=$ticketId");
+    $status  = STATUS[$row['status']] ?? $row['status'];
+    $subject = '[' . brand_name() . "] تحديث على تذكرتك #$ticketId";
+    $text    = "مرحباً {$row['name']}،\n\nوصل رد جديد على تذكرتك #$ticketId ({$row['subject']}).\n\nلمتابعة التذكرة والرد:\n$link";
+    $html    = email_template(
+        "تحديث جديد على التذكرة #$ticketId",
+        'وصل رد جديد على تذكرتك من فريق الدعم. يمكنك الاطلاع على التفاصيل والرد مباشرة عبر الزر أدناه.',
+        [
+            'greeting' => 'مرحباً ' . $row['name'] . '،',
+            'badge'    => 'تحديث تذكرة',
+            'meta'     => [
+                'رقم التذكرة' => "#$ticketId",
+                'الموضوع'     => (string)$row['subject'],
+                'الحالة'      => (string)$status,
+            ],
+            'btn_text' => 'عرض التذكرة والرد',
+            'btn_url'  => $link,
+        ]
+    );
+    send_mail($row['email'], $subject, $text, $html);
 }
 
 function notify_staff(int $ticketId, string $what): void
 {
     if (!rate_limit("notify-staff:$ticketId", 1, 600)) return;
-    telegram_notify("[" . brand_name() . "] $what: تذكرة #$ticketId\n" . app_link("p=ticket&id=$ticketId"));
+    $link = app_link("p=ticket&id=$ticketId");
+    telegram_notify("[" . brand_name() . "] $what: تذكرة #$ticketId\n$link");
+
+    $t = row('SELECT subject, priority FROM tickets WHERE id = ?', [$ticketId]);
+    $prioLabel = $t ? (PRIORITY[$t['priority']] ?? $t['priority']) : '—';
+    $subjText  = $t['subject'] ?? "#$ticketId";
+
+    $subject = '[' . brand_name() . "] $what: تذكرة #$ticketId";
+    $text    = "$what في التذكرة #$ticketId ($subjText).\n\n$link";
+    $html    = email_template(
+        "$what — تذكرة #$ticketId",
+        'يرجى مراجعة التذكرة في لوحة التحكم واتخاذ الإجراء المناسب.',
+        [
+            'badge'    => 'تنبيه فريق الدعم',
+            'meta'     => [
+                'رقم التذكرة' => "#$ticketId",
+                'الموضوع'     => (string)$subjText,
+                'الأولوية'    => (string)$prioLabel,
+            ],
+            'btn_text' => 'فتح التذكرة في اللوحة',
+            'btn_url'  => $link,
+        ]
+    );
+
     foreach (rows("SELECT email FROM users WHERE role IN ('agent','admin') AND active = 1") as $u) {
-        send_mail(
-            $u['email'],
-            '[' . brand_name() . "] $what: تذكرة #$ticketId",
-            "$what في التذكرة #$ticketId.\n\n" . app_link("p=ticket&id=$ticketId")
-        );
+        send_mail($u['email'], $subject, $text, $html);
     }
 }

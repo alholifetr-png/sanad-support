@@ -3,8 +3,8 @@
  *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
  *  --------------------------------------------------------------------
  *  File        : style.css
- *  Description : نظام التصميم المؤسسي الكامل، الثيمات المتعددة، والتجاوب
- *  Version     : 3.0.0
+ *  Description : نظام التصميم المؤسسي الكامل، الثيمات، وبطاقات قائد الدعم
+ *  Version     : 3.0.3
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -364,6 +364,50 @@ body.is-auth-form .flash { max-width: 440px; margin-inline: auto; width: 100%; }
 .mt-xs { margin-top: .3rem; }
 .mt-sm { margin-top: .7rem; }
 .mt-md { margin-top: 1rem; }
+
+/* قيادة الدعم الذكية ومراجعة الردود */
+.ai-lead-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .85rem;
+  background: linear-gradient(135deg, var(--surface) 0%, var(--surface-alt) 100%);
+  border-inline-start: 4px solid var(--accent);
+}
+.ai-lead-title {
+  display: flex;
+  flex-direction: column;
+  gap: .1rem;
+}
+.ai-lead-card {
+  border-inline-start: 4px solid var(--accent);
+  background: var(--surface);
+}
+.ai-review-card {
+  border-inline-start: 4px solid var(--accent);
+}
+.ai-review-card.verdict-ready {
+  border-inline-start-color: #13794b;
+}
+.ai-review-card.verdict-needs_edit {
+  border-inline-start-color: var(--gold);
+}
+.ai-review-card.verdict-warning {
+  border-inline-start-color: #d92d20;
+}
+.ai-review-feedback {
+  padding: .75rem .9rem;
+  background: var(--surface-alt);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+}
+.ai-review-proposed {
+  padding: .85rem 1rem;
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--accent);
+}
 
 /* معاينة الهوية */
 .brand-preview { background: linear-gradient(135deg, var(--surface) 0%, var(--surface-alt) 100%); }

@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : core.php
  *  Description : النواة الأساسية، قاعدة البيانات، الجلسات، والأمان
- *  Version     : 3.0.0
+ *  Version     : 3.0.3
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).

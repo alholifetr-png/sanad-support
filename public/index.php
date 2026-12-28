@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : index.php
  *  Description : الموجه الرئيسي ولوحة التحكم وبوابة العملاء ومركز المساعدة
- *  Version     : 3.0.0
+ *  Version     : 3.0.3
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -62,7 +62,7 @@ case 'login':
         if (!rate_limit('login-ip:' . client_ip(), 20, 900) || !rate_limit('login:' . $email . client_ip(), 5, 900)) {
             abort(429, 'محاولات كثيرة. انتظر 15 دقيقة.');
         }
-        $u = row('SELECT * FROM users WHERE email = ? AND active = 1', [$email]);
+        $u = row('SELECT * FROM users WHERE LOWER(email) = ? AND active = 1', [$email]);
         $dummy = setting('dummy_hash');
         if ($dummy === '') set_setting('dummy_hash', $dummy = hash_password(bin2hex(random_bytes(16))));
         $ok = password_verify((string)($_POST['password'] ?? ''), $u['password_hash'] ?? $dummy);
@@ -116,10 +116,10 @@ case 'register':
         $err   = password_problem($pw) ?? (!$name || !filter_var($email, FILTER_VALIDATE_EMAIL) ? 'تحقق من الاسم والبريد الإلكتروني.' : null);
         if ($err) { flash($err, 'error'); redirect('?p=register'); }
         $hash = hash_password($pw);
-        $old  = row('SELECT * FROM users WHERE email = ?', [$email]);
+        $old  = row('SELECT * FROM users WHERE LOWER(email) = ?', [$email]);
         if (!$old) {
             q("INSERT INTO users (name, email, password_hash, role, created_at) VALUES (?,?,?,'customer',?)", [$name, $email, $hash, now()]);
-            send_verification(row('SELECT * FROM users WHERE email = ?', [$email]));
+            send_verification(row('SELECT * FROM users WHERE LOWER(email) = ?', [$email]));
         } elseif (!$old['verified'] && $old['active']) {
             send_verification($old);
         }
@@ -163,12 +163,21 @@ case 'verify':
 
 case 'forgot':
     if ($post) {
-        if (!rate_limit('forgot:' . client_ip(), 5, 3600)) abort(429, 'حاول لاحقاً.');
+        if (!rate_limit('forgot:' . client_ip(), 15, 3600)) abort(429, 'محاولات كثيرة. حاول لاحقاً.');
         send_reset(mb_strtolower(input('email', 190)));
-        flash('إن كان البريد مسجلاً فستصلك رسالة الاستعادة خلال دقائق.');
+        flash('إن كان البريد مسجلاً فستصلك رسالة الاستعادة خلال دقائق. تفقد البريد الوارد أو الرسائل غير المرغوب فيها.');
         redirect('?p=login');
     }
-    render('استعادة كلمة المرور', form('?p=forgot', field('البريد الإلكتروني', 'email', 'email'), 'إرسال رابط الاستعادة', 'auth-card') . '<p class="auth-links"><a href="?p=login">العودة لتسجيل الدخول</a></p>');
+    render(
+        'استعادة كلمة المرور',
+        form(
+            '?p=forgot',
+            '<p class="muted">أدخل بريدك الإلكتروني المسجل وسنرسل لك رابط تعيين كلمة مرور جديدة صالحاً لمدة ساعة.</p>'
+            . field('البريد الإلكتروني', 'email', 'email'),
+            'إرسال رابط الاستعادة',
+            'auth-card'
+        ) . '<p class="auth-links"><a href="?p=login">العودة لتسجيل الدخول</a></p>'
+    );
     break;
 
 case 'reset':
@@ -478,17 +487,63 @@ case 'ticket':
             if (!license_valid() || !rate_limit('draft:' . $u['id'], 20, 600)) abort(429, 'تمهّل قليلاً.');
             try {
                 $_SESSION['draft'][$id] = ai_draft($t);
-                flash('المسودة في حقل الرد. راجعها قبل الإرسال.');
+                unset($_SESSION['ai_review'][$id]);
+                flash('جهّز قائد الفريق الذكي مسودة الحل في حقل الرد. راجعها قبل الإرسال.');
             } catch (Throwable $ex) {
                 error_log('draft: ' . $ex->getMessage());
                 flash('تعذر توليد المسودة. راجع إعدادات نماذج الذكاء.', 'error');
             }
-        } elseif ($do === 'reply' && ($body = input('body', 8000)) && $t['status'] !== 'closed') {
+        } elseif ($do === 'lead_plan' && $staff && $t['status'] !== 'closed') {
+            if (!license_valid() || !rate_limit('draft:' . $u['id'], 20, 600)) abort(429, 'تمهّل قليلاً.');
+            try {
+                $_SESSION['ai_plan'] = [$id => ai_lead_plan($t)];
+                flash('أعدّ قائد الفريق الذكي خطة التشخيص والإصلاح أدناه.');
+            } catch (Throwable $ex) {
+                error_log('lead_plan: ' . $ex->getMessage());
+                flash('تعذر تحليل التذكرة. راجع إعدادات نماذج الذكاء.', 'error');
+            }
+        } elseif ($do === 'review_reply' && $staff && $t['status'] !== 'closed') {
+            if (!license_valid() || !rate_limit('draft:' . $u['id'], 20, 600)) abort(429, 'تمهّل قليلاً.');
+            $body = input('body', 8000);
+            if ($body === '') {
+                flash('اكتب مسودة ردك أولاً ليراجعها قائد الفريق، أو اضغط «اقترح رداً بالذكاء».', 'error');
+            } else {
+                $isNote = !empty($_POST['note']);
+                try {
+                    $rev = ai_review_reply($t, $body, $isNote);
+                    $rev['is_note'] = $isNote;
+                    $_SESSION['ai_review']  = [$id => $rev];
+                    $_SESSION['draft'][$id] = $body;
+                    flash('راجع قائد الفريق مسودتك. طالع الملاحظات والرد المصحّح أدناه قبل الإرسال.');
+                } catch (Throwable $ex) {
+                    error_log('review_reply: ' . $ex->getMessage());
+                    $_SESSION['draft'][$id] = $body;
+                    flash('تعذر إجراء المراجعة الذكية حالياً.', 'error');
+                }
+            }
+        } elseif ($do === 'apply_review' && $staff && $t['status'] !== 'closed') {
+            $rev = $_SESSION['ai_review'][$id] ?? null;
+            if (is_array($rev) && !empty($rev['improved'])) {
+                $_SESSION['draft'][$id] = (string)$rev['improved'];
+                if (!empty($rev['is_note'])) $_SESSION['draft_note'][$id] = true;
+                unset($_SESSION['ai_review'][$id]);
+                flash('تم اعتماد الرد الصحيح المقترح في حقل الرد. راجعه ثم اضغط «إرسال الرد».');
+            }
+        } elseif ($do === 'dismiss_review' && $staff) {
+            unset($_SESSION['ai_review'][$id]);
+        } elseif (($do === 'reply' || $do === 'force_reply') && ($body = input('body', 8000)) && $t['status'] !== 'closed') {
             if (!$staff && !rate_limit('reply:' . $u['id'], 20, 600)) abort(429, 'تمهّل قليلاً.');
-            [$files, $err] = read_uploads((int)$t['user_id']);
-            if ($err) flash($err, 'error');
-            elseif ($staff) staff_reply($t, (int)$u['id'], $body, !empty($_POST['note']), $files);
-            else customer_reply($t, (int)$u['id'], $body, $files);
+            $pass = !$staff || !empty($_POST['note']) || ai_gate($t, $u, $body, $do === 'force_reply');
+            [$files, $err] = $pass ? read_uploads((int)$t['user_id']) : [[], null];
+            if (!$pass) {
+                // معلّق: تظهر ملاحظات القائد أسفل حقل الرد
+            } elseif ($err) flash($err, 'error');
+            elseif ($staff) {
+                staff_reply($t, (int)$u['id'], $body, !empty($_POST['note']), $files);
+                unset($_SESSION['ai_review'][$id], $_SESSION['ai_plan'][$id], $_SESSION['draft_note'][$id]);
+            } else {
+                customer_reply($t, (int)$u['id'], $body, $files);
+            }
         } elseif ($do === 'update_meta' && $staff) {
             $s    = input('status', 20);
             $pr   = input('priority', 20);
@@ -587,20 +642,66 @@ case 'ticket':
     }
 
     if ($t['status'] !== 'closed') {
-        $draft = (string)($_SESSION['draft'][$id] ?? '');
-        unset($_SESSION['draft'][$id]);
+        $draft    = (string)($_SESSION['draft'][$id] ?? '');
+        $noteChk  = !empty($_SESSION['draft_note'][$id]) || !empty($_SESSION['ai_review'][$id]['is_note']);
+        unset($_SESSION['draft'][$id], $_SESSION['draft_note'][$id]);
+
         if ($staff && ($list = array_column(rows('SELECT id, title FROM canned ORDER BY title'), 'title', 'id'))) {
             $html .= form("?p=ticket&id=$id", '<input type="hidden" name="do" value="canned"><label><span>رد جاهز</span><select name="canned">' . options($list, 0) . '</select></label>', 'إدراج في الرد', 'compact-form');
         }
-        if ($staff) $html .= form("?p=ticket&id=$id", '<input type="hidden" name="do" value="draft">', '✨ اقترح رداً بالذكاء', 'compact-form');
-        $html .= form(
-            "?p=ticket&id=$id",
-            '<input type="hidden" name="do" value="reply">'
-            . field($staff ? 'رد الموظف / ملاحظة' : 'ردك على التذكرة', 'body', 'textarea', $draft)
-            . files_field()
-            . ($staff ? '<label class="inline"><input type="checkbox" name="note" value="1"> ملاحظة داخلية (لا يراها العميل)</label>' : ''),
-            'إرسال الرد'
-        );
+        if ($staff) {
+            $html .= '<div class="card ai-lead-bar">'
+                . '<div class="ai-lead-title"><strong>قيادة الدعم الذكية</strong><small class="muted">اطلب خطة إصلاح، أو مسودة جاهزة، أو راجع ردك قبل الإرسال</small></div>'
+                . '<div class="inline-actions">'
+                . '<form method="post" action="?p=ticket&amp;id=' . $id . '" class="inline-actions">' . csrf_field() . '<input type="hidden" name="do" value="lead_plan"><button type="submit" class="btn-outline">🧠 خطة قائد الفريق</button></form>'
+                . '<form method="post" action="?p=ticket&amp;id=' . $id . '" class="inline-actions">' . csrf_field() . '<input type="hidden" name="do" value="draft"><button type="submit">✨ اقترح رداً بالذكاء</button></form>'
+                . '</div></div>';
+        }
+        if ($staff && !empty($_SESSION['ai_plan'][$id])) {
+            $planText = (string)$_SESSION['ai_plan'][$id];
+            unset($_SESSION['ai_plan'][$id]);
+            $html .= '<section class="card ai-lead-card">'
+                . '<div class="card-head-row"><h3>🧠 تحليل وخطة قائد الفريق للتذكرة</h3><span class="badge badge-ok">رؤية داخلية للفريق</span></div>'
+                . '<div class="msg-body mt-sm">' . format_body($planText) . '</div>'
+                . '</section>';
+        }
+        if ($staff && !empty($_SESSION['ai_review'][$id]) && is_array($_SESSION['ai_review'][$id])) {
+            $rev     = $_SESSION['ai_review'][$id];
+            $verdict = preg_replace('/[^a-z_]/', '', (string)($rev['verdict'] ?? 'needs_edit'));
+            $html .= '<section class="card ai-review-card verdict-' . e($verdict) . '">'
+                . '<div class="card-head-row"><h3>🔍 مراجعة قائد الفريق لمسودتك</h3><span class="badge">' . e((string)$rev['verdict_label']) . '</span></div>'
+                . '<div class="ai-review-feedback mt-sm"><strong>توجيهات قائد الفريق:</strong><div class="msg-body mt-xs">' . format_body((string)$rev['feedback']) . '</div></div>'
+                . '<div class="ai-review-proposed mt-sm"><strong>الرد الصحيح المقترح:</strong><div class="msg-body mt-xs">' . format_body((string)$rev['improved']) . '</div></div>'
+                . '<div class="inline-actions mt-sm">'
+                . '<form method="post" action="?p=ticket&amp;id=' . $id . '" class="inline-actions">' . csrf_field() . '<input type="hidden" name="do" value="apply_review"><button type="submit">✓ اعتماد الرد المقترح في حقل الرد</button></form>'
+                . '<form method="post" action="?p=ticket&amp;id=' . $id . '" class="inline-actions">' . csrf_field() . '<input type="hidden" name="do" value="dismiss_review"><button type="submit" class="btn-outline">إخفاء</button></form>'
+                . '</div></section>';
+        }
+
+        if ($staff) {
+            $html .= form(
+                "?p=ticket&id=$id",
+                '<input type="hidden" name="do" value="reply">'
+                . field('رد الموظف / ملاحظة', 'body', 'textarea', $draft)
+                . files_field()
+                . '<label class="inline"><input type="checkbox" name="note" value="1"' . ($noteChk ? ' checked' : '') . '> ملاحظة داخلية (لا يراها العميل)</label>'
+                . '<div class="form-actions">'
+                . '<button type="submit" name="do" value="reply">إرسال الرد</button>'
+                . '<button type="submit" name="do" value="review_reply" class="btn-outline">🔍 مراجعة الرد بالذكاء (قائد الفريق)</button>'
+                . (!empty($_SESSION['ai_review'][$id]['held']) && (ai_gate_mode() === 'advise' || $u['role'] === 'admin')
+                    ? '<button type="submit" name="do" value="force_reply" class="btn-outline">إرسال رغم الملاحظات</button>' : '')
+                . '</div>',
+                ''
+            );
+        } else {
+            $html .= form(
+                "?p=ticket&id=$id",
+                '<input type="hidden" name="do" value="reply">'
+                . field('ردك على التذكرة', 'body', 'textarea', $draft)
+                . files_field(),
+                'إرسال الرد'
+            );
+        }
     }
 
     if ($staff) {
@@ -738,7 +839,7 @@ case 'dashboard':
         . '<li>اسم المركز المفعّل: <strong>' . e(brand_name()) . '</strong> (<a href="?p=branding">تخصيص الهوية</a>)</li>'
         . '<li>إصدار السكربت: <strong>v' . e(APP_VERSION) . '</strong> (<a href="?p=updates">فحص التحديثات</a>)</li>'
         . '<li>الترخيص: ' . (license_valid() ? '<strong>سارٍ ✔</strong>' : '<strong>غير مفعّل ✘</strong>') . '</li>'
-        . '<li>نماذج الذكاء المفعّلة: <strong>' . count(ai_enabled()) . '</strong></li>'
+        . '<li>وضع المساعد الذكي: <strong>' . (ai_mode() === 'full' ? 'قيادة شاملة وإصلاح أعطال ✔' : 'تشخيص فقط') . '</strong> (' . count(ai_enabled()) . ' نموذج مفعّل)</li>'
         . '<li>وضع الطابور: <strong>' . e((string)config('queue')) . '</strong> (قيد الانتظار: ' . $pendingJobs . ' · فاشلة: ' . $failedJobs . ')</li>'
         . '<li>بريد الإشعارات: <strong>' . e((string)$mc['driver']) . '</strong> (' . e((string)$mc['from']) . ')</li>'
         . '<li>مقالات المعرفة المنشورة: <strong>' . $n('articles WHERE published = 1') . '</strong></li>'
@@ -765,8 +866,10 @@ case 'ai':
             $on = array_values(array_filter((array)($_POST['models'] ?? []), 'is_string'));
             set_setting('ai_models', json_encode($on));
             set_setting('ai_default', input('default', 150));
+            set_setting('ai_mode', input('ai_mode', 20) === 'diagnostic' ? 'diagnostic' : 'full');
             set_setting('ai_prompt_extra', input('prompt_extra', 2000));
-            flash('تم حفظ إعدادات الذكاء الاصطناعي.');
+            set_setting('ai_gate', in_array(input('ai_gate', 10), ['advise', 'strict', 'off'], true) ? input('ai_gate', 10) : 'advise');
+            flash('تم حفظ إعدادات الذكاء الاصطناعي ووضع قيادة الدعم.');
         } elseif ($fetchErrors) {
             flash('حُفظت المفاتيح، وتعذر الجلب من: ' . implode(' | ', $fetchErrors), 'error');
         } else {
@@ -793,9 +896,17 @@ case 'ai':
     foreach ($on as $m) {
         $opts .= '<option value="' . e($m) . '"' . ($m === setting('ai_default') ? ' selected' : '') . '>' . e($m) . '</option>';
     }
+    $curMode  = ai_mode();
+    $modeOpts = '<option value="full"' . ($curMode === 'full' ? ' selected' : '') . '>الوضع القيادي الشامل — الرد، التشخيص، إصلاح الأعطال، وخدمة العملاء (موصى به)</option>'
+        . '<option value="diagnostic"' . ($curMode === 'diagnostic' ? ' selected' : '') . '>وضع التشخيص فقط — جمع البيانات والتصعيد دون تقديم حلول للعميل</option>';
+
     $inner = $h
+        . '<div class="row-3">'
         . '<label><span>النموذج الافتراضي للمساعد</span><select name="default">' . ($opts ?: '<option value="">— فعّل نموذجاً أولاً —</option>') . '</select></label>'
-        . field('إرشادات إضافية للمساعد (نبرة الرد، سياسة عامة للشركة)', 'prompt_extra', 'textarea', setting('ai_prompt_extra'), false)
+        . '<label><span>وضع صلاحية المساعد الذكي</span><select name="ai_mode">' . $modeOpts . '</select></label>'
+        . '<label><span>مراجعة ردود الفريق قبل الإرسال</span><select name="ai_gate">' . options(['advise' => 'إلزامية مع إمكانية التجاوز', 'strict' => 'صارمة (التجاوز للمدير فقط)', 'off' => 'معطلة'], ai_gate_mode()) . '</select></label>'
+        . '</div>'
+        . field('إرشادات إضافية لقائد الدعم الذكي (نبرة الرد، سياسات، حدود التوجيه)', 'prompt_extra', 'textarea', setting('ai_prompt_extra'), false)
         . '<div class="form-actions">'
         . '<button type="submit" name="do" value="save">حفظ النماذج والإرشادات</button> '
         . '<button type="submit" name="do" value="fetch" class="btn-outline">حفظ المفاتيح وجلب النماذج</button>'
@@ -817,7 +928,7 @@ case 'mail':
                     audit('mail.test', "ok $to");
                     flash(mail_config()['driver'] === 'log'
                         ? 'طريقة الإرسال «سجل محلي»: كُتبت الرسالة في storage/mail.log ولم تُرسل فعلياً.'
-                        : "قبِل خادم البريد رسالة الاختبار إلى $to ✔");
+                        : "قبِل خادم البريد رسالة الاختبار بالقالب الاحترافي إلى $to ✔");
                 } catch (Throwable $ex) {
                     audit('mail.test', 'fail ' . $ex->getMessage());
                     flash('فشل الإرسال: ' . $ex->getMessage(), 'error');
@@ -873,10 +984,25 @@ case 'mail':
         $encOpts .= "<option value=\"$ek\"" . ($mc['encryption'] === $ek ? ' selected' : '') . '>' . e($el) . '</option>';
     }
 
-    $guide = '<div class="card"><h3>الربط السريع مع Brevo</h3><ul class="health-list">'
+    $mailFails = rows("SELECT detail, created_at FROM audit_log WHERE action = 'mail.fail' ORDER BY id DESC LIMIT 5");
+    $mailJobs  = (int)row("SELECT COUNT(*) n FROM jobs WHERE type = 'mail' AND status = 'failed'")['n'];
+    $diagHtml  = '';
+    if ($mailFails || $mailJobs > 0) {
+        $items = '';
+        foreach ($mailFails as $mf) {
+            $items .= '<li><small>' . e($mf['created_at']) . ' UTC:</small> ' . e($mf['detail']) . '</li>';
+        }
+        $diagHtml = '<div class="alert-warn"><strong>تنبيه أعطال البريد المسجلة:</strong>'
+            . ($mailJobs > 0 ? '<p>يوجد ' . $mailJobs . ' مهمة بريد فاشلة في <a href="?p=jobs">مهام الخلفية</a>.</p>' : '')
+            . ($items ? '<ul class="health-list">' . $items . '</ul>' : '')
+            . '</div>';
+    }
+
+    $guide = '<div class="card"><h3>الربط السريع مع Brevo وقالب البريد الاحترافي</h3><ul class="health-list">'
         . '<li>تأكد أولاً من توثيق بريد المرسل أو النطاق داخل حسابك في Brevo (قسم <strong>Senders &amp; Domains</strong>).</li>'
         . '<li><strong>عند اختيار Brevo API:</strong> أنشئ مفتاح API من <code>SMTP &amp; API → API Keys</code> وضعه في حقل مفتاح Brevo API أدناه.</li>'
         . '<li><strong>عند اختيار SMTP:</strong> الخادم <code>smtp-relay.brevo.com</code>، المنفذ <code>587</code> (STARTTLS)، اسم المستخدم هو <code>Login</code> الظاهر في تبويب SMTP (مثل <code>xxxx@smtp-brevo.com</code>)، وكلمة المرور هي <strong>SMTP Key</strong> وليس API Key.</li>'
+        . '<li><strong>رسائل استعادة كلمة المرور والتفعيل:</strong> تُرسل فورياً باستخدام قالب HTML المتجاوب باسم وهوية مركزك لتجنب حظر مزودي البريد.</li>'
         . '</ul></div>';
 
     $formInner = '<label><span>طريقة الإرسال</span><select name="driver">' . $drvOpts . '</select></label>'
@@ -898,11 +1024,11 @@ case 'mail':
     $testForm = form(
         '?p=mail',
         '<input type="hidden" name="do" value="test">'
-        . field('أرسل رسالة اختبار فورية للتأكد من عمل الإعدادات الحالية', 'test_email', 'email', (string)($me['email'] ?? ''), true),
+        . field('أرسل رسالة اختبار فورية للتأكد من عمل الإعدادات الحالية ومعاينة القالب', 'test_email', 'email', (string)($me['email'] ?? ''), true),
         'إرسال رسالة تجريبية'
     );
 
-    render('إعدادات البريد الإلكتروني', $guide . form('?p=mail', $formInner, 'حفظ إعدادات البريد') . $testForm);
+    render('إعدادات البريد الإلكتروني', $diagHtml . $guide . form('?p=mail', $formInner, 'حفظ إعدادات البريد') . $testForm);
     break;
 
 case 'updates':
@@ -1326,12 +1452,12 @@ case 'users':
             $send  = input('send', 1) === '1';
             // كلمة المرور اختيارية عند الإرسال: يعيّنها صاحب الحساب من الرابط
             if ($pw === '' && $send) $pw = bin2hex(random_bytes(24));
-            if ($name === '' || password_problem($pw) || !filter_var($email, FILTER_VALIDATE_EMAIL) || !in_array($role, ['customer', 'agent', 'admin'], true) || row('SELECT id FROM users WHERE email = ?', [$email])) {
+            if ($name === '' || password_problem($pw) || !filter_var($email, FILTER_VALIDATE_EMAIL) || !in_array($role, ['customer', 'agent', 'admin'], true) || row('SELECT id FROM users WHERE LOWER(email) = ?', [$email])) {
                 flash('بيانات غير صالحة أو البريد مستخدم مسبقاً.', 'error');
             } else {
                 q("INSERT INTO users (name, email, password_hash, role, verified, created_at) VALUES (?,?,?,?,1,?)", [$name, $email, hash_password($pw), $role, now()]);
                 audit('user.create', "$email $role");
-                if ($send) send_invite(row('SELECT * FROM users WHERE email = ?', [$email]));
+                if ($send) send_invite(row('SELECT * FROM users WHERE LOWER(email) = ?', [$email]));
                 flash($send ? 'تمت إضافة المستخدم وأُرسلت رسالة الحساب إلى بريده.' : 'تمت إضافة المستخدم.');
             }
         }
@@ -1381,7 +1507,7 @@ case 'user':
         $err = null;
         if (!rate_limit('user-edit:' . $me['id'], 20, 900) || !password_verify((string)($_POST['current'] ?? ''), $me['password_hash'])) $err = 'كلمة مرورك الحالية غير صحيحة.';
         elseif ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) $err = 'أدخل اسماً وبريداً صالحين.';
-        elseif (row('SELECT id FROM users WHERE email = ? AND id <> ?', [$email, $id])) $err = 'البريد مستخدم لحساب آخر.';
+        elseif (row('SELECT id FROM users WHERE LOWER(email) = ? AND id <> ?', [$email, $id])) $err = 'البريد مستخدم لحساب آخر.';
         elseif ($pw !== '') $err = password_problem($pw);
         if ($err) {
             flash($err, 'error');
@@ -1479,7 +1605,7 @@ case 'audit':
     $sql  = $qAct !== '' ? 'SELECT * FROM audit_log WHERE action LIKE ? ORDER BY id DESC LIMIT 300' : 'SELECT * FROM audit_log ORDER BY id DESC LIMIT 300';
     $logs = $qAct !== '' ? rows($sql, ['%' . $qAct . '%']) : rows($sql);
     $filter = '<form method="get" action="index.php" class="card filter-bar"><input type="hidden" name="p" value="audit">'
-        . '<input type="search" name="act" value="' . e($qAct) . '" placeholder="تصفية حسب الحدث (مثل login أو ticket)…">'
+        . '<input type="search" name="act" value="' . e($qAct) . '" placeholder="تصفية حسب الحدث (مثل login أو reset أو mail)…">'
         . '<button type="submit">تصفية</button>'
         . ($qAct !== '' ? '<a class="btn-outline" href="?p=audit">الكل</a>' : '')
         . '</form>';

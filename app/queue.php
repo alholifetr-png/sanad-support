@@ -1,13 +1,15 @@
 <?php
 /*
- *  Sanad | سَنَد
- *  --------------------------------------------------------------
+ *  ====================================================================
+ *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
+ *  --------------------------------------------------------------------
  *  File        : queue.php
- *  Description : طابور المهام
- *  Version     : 2.2.0
- *  Author      : خضر الحليفي — https://alrase.site
- *  Copyright   : © alrase.site — جميع الحقوق محفوظة
- *  ==============================================================
+ *  Description : معالجة طابور المهام في الخلفية وإرسال البريد الآمن
+ *  Version     : 3.0.3
+ *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
+ *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
+ *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
+ *  ====================================================================
  */
 declare(strict_types=1);
 
@@ -36,8 +38,16 @@ function run_job(array $job): void
     $p = json_decode($job['payload'], true) ?: [];
     try {
         if ($job['type'] === 'mail') {
-            [$to, $subject, $body] = json_decode(decrypt((string)$p['enc']), true);
-            deliver_mail($to, $subject, $body);
+            $decoded = json_decode(decrypt((string)($p['enc'] ?? '')), true);
+            if (!is_array($decoded) || count($decoded) < 3) {
+                throw new RuntimeException('بيانات مهمة البريد غير صالحة أو تعذر فك تشفيرها.');
+            }
+            deliver_mail(
+                (string)$decoded[0],
+                (string)$decoded[1],
+                (string)$decoded[2],
+                isset($decoded[3]) ? (string)$decoded[3] : null
+            );
         } elseif ($job['type'] === 'tg') {
             telegram_send((string)$p['text']);
         } elseif ($job['type'] === 'ai') {
@@ -79,6 +89,8 @@ function flush_inline(): void
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
     if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
     elseif (function_exists('litespeed_finish_request')) litespeed_finish_request();
+    ignore_user_abort(true);
+    @set_time_limit(60);
     try { for ($i = 0; $i < 10 && work_one(['mail', 'tg']); $i++); }
     catch (Throwable $ex) { error_log('queue: ' . $ex->getMessage()); }
 }
