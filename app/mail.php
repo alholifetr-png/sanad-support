@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : mail.php
  *  Description : محرك البريد الإلكتروني، القوالب الاحترافية HTML، والإشعارات
- *  Version     : 3.0.4
+ *  Version     : 3.0.5
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -13,31 +13,33 @@
  */
 declare(strict_types=1);
 
-/** يدمج إعدادات config.php مع الإعدادات المحفوظة من لوحة التحكم */
-function mail_config(): array
+/** يدمج إعدادات config.php مع الإعدادات المحفوظة للشركة */
+function mail_config(?int $tid = null): array
 {
-    $m = config('mail');
-    if (setting('mail_driver') !== '') {
-        $m['driver']     = setting('mail_driver');
-        $m['from']       = setting('mail_from') ?: $m['from'];
-        $m['host']       = setting('mail_host');
-        $m['port']       = (int)(setting('mail_port') ?: 587);
-        $m['encryption'] = setting('mail_encryption') ?: 'starttls';
-        $m['username']   = setting('mail_username');
-        if (($pw = setting('mail_password')) !== '') {
+    $id = $tid ?? tenant_id();
+    $m  = config('mail');
+    if (tsetting('mail_driver', $id) !== '') {
+        $m['driver']     = tsetting('mail_driver', $id);
+        $m['from']       = tsetting('mail_from', $id) ?: $m['from'];
+        $m['host']       = tsetting('mail_host', $id);
+        $m['port']       = (int)(tsetting('mail_port', $id) ?: 587);
+        $m['encryption'] = tsetting('mail_encryption', $id) ?: 'starttls';
+        $m['username']   = tsetting('mail_username', $id);
+        if (($pw = tsetting('mail_password', $id)) !== '') {
             $m['password'] = decrypt($pw);
         }
     }
-    $m['brevo_key'] = ($bk = setting('mail_brevo_key')) !== ''
+    $bk = tsetting('mail_brevo_key', $id);
+    $m['brevo_key'] = $bk !== ''
         ? decrypt($bk)
         : (string)($m['brevo_key'] ?? (getenv('BREVO_API_KEY') ?: ''));
     return $m;
 }
 
 /** لون الثيم المناسب لرسائل البريد المتجاوبة */
-function email_accent_color(): string
+function email_accent_color(?int $tid = null): string
 {
-    return match (brand('theme')) {
+    return match (brand('theme', '', $tid)) {
         'royal'   => '#2347c5',
         'indigo'  => '#4f46e5',
         'slate'   => '#334155',
@@ -49,24 +51,16 @@ function email_accent_color(): string
 
 /**
  * قالب بريد إلكتروني مؤسسي متجاوب (RTL) متوافق مع Gmail و Outlook و Apple Mail
- *
- * @param array{
- *   greeting?: string,
- *   meta?: array<string, string>,
- *   btn_text?: string,
- *   btn_url?: string,
- *   note?: string,
- *   badge?: string
- * } $opts
  */
-function email_template(string $title, string $message, array $opts = []): string
+function email_template(string $title, string $message, array $opts = [], ?int $tid = null): string
 {
-    $bName   = brand_name();
-    $siteNm  = brand('site_name');
-    $siteUrl = brand_site_url();
-    $hours   = brand('hours');
-    $accent  = email_accent_color();
-    $footer  = brand('footer') ?: ('© ' . gmdate('Y') . ' ' . ($siteNm !== '' ? $siteNm : $bName) . ' — جميع الحقوق محفوظة.');
+    $id      = $tid ?? tenant_id();
+    $bName   = brand_name($id);
+    $siteNm  = brand('site_name', '', $id);
+    $siteUrl = brand_site_url($id);
+    $hours   = brand('hours', '', $id);
+    $accent  = email_accent_color($id);
+    $footer  = brand('footer', '', $id) ?: ('© ' . gmdate('Y') . ' ' . ($siteNm !== '' ? $siteNm : $bName) . ' — جميع الحقوق محفوظة.');
 
     $greetingHtml = !empty($opts['greeting'])
         ? '<p style="margin:0 0 12px;font-size:15px;font-weight:700;color:#132229;">' . e($opts['greeting']) . '</p>'
@@ -143,37 +137,34 @@ function email_template(string $title, string $message, array $opts = []): strin
         . '</td></tr></table></body></html>';
 }
 
-/** يضع الرسالة في الطابور. المحتوى مشفّر لأنه قد يحمل روابط استعادة. */
-function send_mail(string $to, string $subject, string $body, ?string $html = null): void
+function send_mail(string $to, string $subject, string $body, ?string $html = null, ?int $tid = null): void
 {
+    $id = $tid ?? tenant_id();
     $payload = $html !== null ? [$to, $subject, $body, $html] : [$to, $subject, $body];
-    dispatch('mail', ['enc' => encrypt(json_encode($payload, JSON_UNESCAPED_UNICODE))]);
+    dispatch('mail', ['enc' => encrypt(json_encode($payload, JSON_UNESCAPED_UNICODE))], $id);
 }
 
-/**
- * إرسال فوري لرسائل الحساب الحساسة (استعادة كلمة المرور، التفعيل، الدعوة) في الوضع المباشر،
- * مع الرجوع للطابور فقط عند تفعيل وضع worker. يوثق الأخطاء في audit_log دون إيقاف الطلب.
- */
-function send_mail_now(string $to, string $subject, string $body, ?string $html = null): bool
+function send_mail_now(string $to, string $subject, string $body, ?string $html = null, ?int $tid = null): bool
 {
+    $id = $tid ?? tenant_id();
     if (queued()) {
-        send_mail($to, $subject, $body, $html);
+        send_mail($to, $subject, $body, $html, $id);
         return true;
     }
     try {
-        deliver_mail($to, $subject, $body, $html);
+        deliver_mail($to, $subject, $body, $html, $id);
         return true;
     } catch (Throwable $ex) {
         error_log("mail_now ($to): " . $ex->getMessage());
-        audit('mail.fail', mb_substr($to . ' — ' . $ex->getMessage(), 0, 500));
+        audit('mail.fail', mb_substr($to . ' — ' . $ex->getMessage(), 0, 500), null, $id);
         return false;
     }
 }
 
-/** إرسال فوري لتجربة الإعدادات من لوحة التحكم */
 function send_test_mail(string $to): void
 {
-    $bName   = brand_name();
+    $id      = tenant_id();
+    $bName   = brand_name($id);
     $subject = 'رسالة اختبار احترافية من ' . $bName;
     $text    = "مرحباً،\n\nهذه رسالة تجريبية للتأكد من عمل إعدادات البريد الإلكتروني في «{$bName}» بنجاح.\nالوقت (UTC): " . now();
     $html    = email_template(
@@ -184,19 +175,20 @@ function send_test_mail(string $to): void
             'badge'    => 'اختبار اتصال البريد',
             'meta'     => [
                 'مركز الدعم'     => $bName,
-                'مزود الإرسال'   => (string)mail_config()['driver'],
+                'مزود الإرسال'   => (string)mail_config($id)['driver'],
                 'وقت الاختبار'   => now() . ' UTC',
             ],
             'note'     => 'إذا وصلتك هذه الرسالة بالتنسيق الكامل فهذا يعني أن خادم البريد جاهز لإرسال التذاكر ورسائل استعادة الحساب.',
-        ]
+        ],
+        $id
     );
-    deliver_mail($to, $subject, $text, $html);
+    deliver_mail($to, $subject, $text, $html, $id);
 }
 
-/** الإرسال الفعلي (يستدعيه الطابور أو الإرسال المباشر). يرمي استثناءً عند الفشل. */
-function deliver_mail(string $to, string $subject, string $body, ?string $html = null): void
+function deliver_mail(string $to, string $subject, string $body, ?string $html = null, ?int $tid = null): void
 {
-    $m    = mail_config();
+    $id   = $tid ?? tenant_id();
+    $m    = mail_config($id);
     $from = (string)$m['from'];
     foreach ([$to, $from] as $addr) {
         if (preg_match('/[\r\n<>]/', $addr) || !filter_var($addr, FILTER_VALIDATE_EMAIL)) {
@@ -205,26 +197,26 @@ function deliver_mail(string $to, string $subject, string $body, ?string $html =
     }
 
     if ($html === null || trim($html) === '') {
-        $html = email_template($subject, $body);
+        $html = email_template($subject, $body, [], $id);
     }
 
     if ($m['driver'] === 'log') {
         $file = $m['log_file'] ?: __DIR__ . '/../storage/mail.log';
-        file_put_contents($file, '[' . now() . "] TO: $to\nSUBJECT: $subject\n$body\n-----\n", FILE_APPEND | LOCK_EX);
+        file_put_contents($file, '[' . now() . "][T:$id] TO: $to\nSUBJECT: $subject\n$body\n-----\n", FILE_APPEND | LOCK_EX);
         @chmod($file, 0600);
         return;
     }
 
     $m = brevo_route($m);
     if ($m['driver'] === 'brevo') {
-        brevo_send($m, $from, $to, $subject, $body, $html);
+        brevo_send($m, $from, $to, $subject, $body, $html, $id);
         return;
     }
 
     $enc      = fn(string $s) => '=?UTF-8?B?' . base64_encode(str_replace(["\r", "\n"], ' ', $s)) . '?=';
     $boundary = 'sanad_' . bin2hex(random_bytes(12));
     $headers  = [
-        'From: ' . $enc(brand_name()) . " <$from>",
+        'From: ' . $enc(brand_name($id)) . " <$from>",
         "Reply-To: <$from>",
         'MIME-Version: 1.0',
         'Content-Type: multipart/alternative; boundary="' . $boundary . '"',
@@ -259,10 +251,6 @@ function deliver_mail(string $to, string $subject, string $body, ?string $html =
     }
 }
 
-/**
- * مفتاح Brevo نوعان: xkeysib- لواجهة API و xsmtpsib- لخادم SMTP.
- * إن وُضع مفتاح SMTP في أي من الحقلين نرسل عبر smtp-relay بدلاً من الفشل.
- */
 function brevo_route(array $m): array
 {
     $key    = trim((string)($m['brevo_key'] ?? ''));
@@ -282,15 +270,16 @@ function brevo_route(array $m): array
     return $m;
 }
 
-function brevo_send(array $m, string $from, string $to, string $subject, string $body, string $html): void
+function brevo_send(array $m, string $from, string $to, string $subject, string $body, string $html, ?int $tid = null): void
 {
     $key = (string)($m['brevo_key'] ?? '');
     if ($key === '') {
         throw new RuntimeException('مفتاح Brevo API غير مضبوط.');
     }
+    $bName = brand_name($tid);
     $payload = json_encode([
-        'sender'      => ['name' => brand_name(), 'email' => $from],
-        'replyTo'     => ['email' => $from, 'name' => brand_name()],
+        'sender'      => ['name' => $bName, 'email' => $from],
+        'replyTo'     => ['email' => $from, 'name' => $bName],
         'to'          => [['email' => $to]],
         'subject'     => str_replace(["\r", "\n"], ' ', $subject),
         'textContent' => $body,
@@ -373,23 +362,24 @@ function smtp_send(array $m, string $from, string $to, string $data): void
     }
 }
 
-function app_link(string $query): string
+function app_link(string $query, ?int $tid = null): string
 {
-    return rtrim((string)config('app_url'), '/') . '/index.php?' . $query;
+    return rtrim((string)config('app_url'), '/') . '/index.php?' . $query . tenant_query_suffix($tid);
 }
 
 function notify_customer(int $ticketId): void
 {
     $row = row(
-        'SELECT u.name, u.email, u.is_guest, u.active, t.subject, t.status
+        'SELECT u.name, u.email, u.is_guest, u.active, t.tenant_id, t.subject, t.status
          FROM tickets t JOIN users u ON u.id = t.user_id WHERE t.id = ?',
         [$ticketId]
     );
     if (!$row || $row['is_guest'] || !$row['active']) return;
 
-    $link    = app_link("p=ticket&id=$ticketId");
+    $tid     = max(1, (int)$row['tenant_id']);
+    $link    = app_link("p=ticket&id=$ticketId", $tid);
     $status  = STATUS[$row['status']] ?? $row['status'];
-    $subject = '[' . brand_name() . "] تحديث على تذكرتك #$ticketId";
+    $subject = '[' . brand_name($tid) . "] تحديث على تذكرتك #$ticketId";
     $text    = "مرحباً {$row['name']}،\n\nوصل رد جديد على تذكرتك #$ticketId ({$row['subject']}).\n\nلمتابعة التذكرة والرد:\n$link";
     $html    = email_template(
         "تحديث جديد على التذكرة #$ticketId",
@@ -404,22 +394,25 @@ function notify_customer(int $ticketId): void
             ],
             'btn_text' => 'عرض التذكرة والرد',
             'btn_url'  => $link,
-        ]
+        ],
+        $tid
     );
-    send_mail($row['email'], $subject, $text, $html);
+    send_mail($row['email'], $subject, $text, $html, $tid);
 }
 
 function notify_staff(int $ticketId, string $what): void
 {
     if (!rate_limit("notify-staff:$ticketId", 1, 600)) return;
-    $link = app_link("p=ticket&id=$ticketId");
-    telegram_notify("[" . brand_name() . "] $what: تذكرة #$ticketId\n$link");
+    $t = row('SELECT tenant_id, subject, priority FROM tickets WHERE id = ?', [$ticketId]);
+    if (!$t) return;
+    $tid  = max(1, (int)$t['tenant_id']);
+    $link = app_link("p=ticket&id=$ticketId", $tid);
+    telegram_notify("[" . brand_name($tid) . "] $what: تذكرة #$ticketId\n$link", $tid);
 
-    $t = row('SELECT subject, priority FROM tickets WHERE id = ?', [$ticketId]);
-    $prioLabel = $t ? (PRIORITY[$t['priority']] ?? $t['priority']) : '—';
+    $prioLabel = PRIORITY[$t['priority']] ?? $t['priority'];
     $subjText  = $t['subject'] ?? "#$ticketId";
 
-    $subject = '[' . brand_name() . "] $what: تذكرة #$ticketId";
+    $subject = '[' . brand_name($tid) . "] $what: تذكرة #$ticketId";
     $text    = "$what في التذكرة #$ticketId ($subjText).\n\n$link";
     $html    = email_template(
         "$what — تذكرة #$ticketId",
@@ -433,10 +426,11 @@ function notify_staff(int $ticketId, string $what): void
             ],
             'btn_text' => 'فتح التذكرة في اللوحة',
             'btn_url'  => $link,
-        ]
+        ],
+        $tid
     );
 
-    foreach (rows("SELECT email FROM users WHERE role IN ('agent','admin') AND active = 1") as $u) {
-        send_mail($u['email'], $subject, $text, $html);
+    foreach (rows("SELECT email FROM users WHERE tenant_id = ? AND role IN ('agent','admin') AND active = 1", [$tid]) as $u) {
+        send_mail($u['email'], $subject, $text, $html, $tid);
     }
 }

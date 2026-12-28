@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : views.php
  *  Description : القوالب والعناصر المرئية وتخطيط اللوحة والواجهة
- *  Version     : 3.0.4
+ *  Version     : 3.0.5
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -26,10 +26,11 @@ function render(string $title, string $body, string $subtitle = ''): void
 {
     $u       = function_exists('user') && isset($_SESSION) ? user() : null;
     $cur     = is_string($_GET['p'] ?? null) ? $_GET['p'] : 'tickets';
-    $bName   = brand_name();
-    $siteUrl = brand_site_url();
-    $siteNm  = brand('site_name');
-    $theme   = brand('theme');
+    $tid     = tenant_id();
+    $bName   = brand_name($tid);
+    $siteUrl = brand_site_url($tid);
+    $siteNm  = brand('site_name', '', $tid);
+    $theme   = brand('theme', '', $tid);
 
     $nav = '';
     if ($u) {
@@ -38,22 +39,27 @@ function render(string $title, string $body, string $subtitle = ''): void
                 'tickets' => 'التذاكر والردود',
                 'help'    => 'مركز المساعدة',
                 'model'   => 'نموذج المساعد',
+                'privacy' => 'سياسة الخصوصية',
             ];
         if ($u['role'] === 'admin') {
             $links += [
                 'kb'       => 'قاعدة المعرفة',
                 'actions'  => 'إجراءات المساعد',
-                'setup'    => 'الأقسام والأدوات',
+                'setup'    => 'الأقسام والأمان',
                 'branding' => 'الهوية والتخصيص',
                 'users'    => 'الموظفون والعملاء',
                 'ai'       => 'نماذج الذكاء',
                 'mail'     => 'إعدادات البريد',
                 'api'      => 'API والودجت',
                 'jobs'     => 'مهام الخلفية',
+                'security' => 'التدقيق الأمني',
                 'updates'  => 'التحديثات والنسخ',
                 'license'  => 'الترخيص',
                 'audit'    => 'سجل التدقيق',
             ];
+            if (is_super_admin($u)) {
+                $links = ['tenants' => 'الشركات (Multi-Tenant)'] + $links;
+            }
         } elseif ($u['role'] === 'agent') {
             $links += ['kb' => 'قاعدة المعرفة'];
         }
@@ -62,10 +68,10 @@ function render(string $title, string $body, string $subtitle = ''): void
         $escCount  = 0;
         $failCount = 0;
         if ($u['role'] !== 'customer') {
-            $escCount = (int)row("SELECT COUNT(*) n FROM tickets WHERE status = 'escalated'")['n'];
+            $escCount = (int)row("SELECT COUNT(*) n FROM tickets WHERE tenant_id = ? AND status = 'escalated'", [$tid])['n'];
         }
         if ($u['role'] === 'admin') {
-            $failCount = (int)row("SELECT COUNT(*) n FROM jobs WHERE status = 'failed'")['n'];
+            $failCount = (int)row("SELECT COUNT(*) n FROM jobs WHERE tenant_id = ? AND status = 'failed'", [$tid])['n'];
         }
 
         foreach ($links as $p => $l) {
@@ -78,7 +84,7 @@ function render(string $title, string $body, string $subtitle = ''): void
         if ($siteUrl !== '') {
             $nav .= '<a class="nav-ext" href="' . e($siteUrl) . '" target="_blank" rel="noopener noreferrer"><span>' . e($siteNm !== '' ? $siteNm : 'الموقع الرئيسي') . ' ↗</span></a>';
         }
-        $roleAr  = ['admin' => 'مدير النظام', 'agent' => 'موظف دعم', 'customer' => 'عميل'][$u['role']] ?? $u['role'];
+        $roleAr  = ['admin' => (is_super_admin($u) ? 'المدير الأعلى' : 'مدير الشركة'), 'agent' => 'موظف دعم', 'customer' => 'عميل'][$u['role']] ?? $u['role'];
         $initial = mb_substr(trim((string)$u['name']), 0, 1) ?: 'م';
         $nav .= '<div class="user-box">'
             . '<div class="user-avatar" aria-hidden="true">' . e($initial) . '</div>'
@@ -87,11 +93,12 @@ function render(string $title, string $body, string $subtitle = ''): void
         $nav .= '<form method="post" action="?p=logout">' . csrf_field() . '<button class="link logout-btn">تسجيل الخروج</button></form>';
     } else {
         $topLinks = [];
-        if (brand('help_public') === '1') {
+        if (brand('help_public', '', $tid) === '1') {
             $topLinks[] = '<a href="?p=help"' . ($cur === 'help' ? ' class="active"' : '') . '>مركز المساعدة</a>';
         }
+        $topLinks[] = '<a href="?p=privacy"' . ($cur === 'privacy' ? ' class="active"' : '') . '>الخصوصية</a>';
         $topLinks[] = '<a href="?p=login"' . ($cur === 'login' ? ' class="active"' : '') . '>تسجيل الدخول</a>';
-        if (brand('allow_register') === '1') {
+        if (brand('allow_register', '', $tid) === '1') {
             $topLinks[] = '<a href="?p=register"' . ($cur === 'register' ? ' class="active"' : '') . '>حساب جديد</a>';
         }
         if ($siteUrl !== '') {
@@ -109,6 +116,11 @@ function render(string $title, string $body, string $subtitle = ''): void
         $flashHtml = '<div class="flash flash-' . e($type) . '">' . e($msg) . '</div>';
     }
 
+    $tenantBanner = '';
+    if ($u && is_super_admin($u) && !empty($_SESSION['view_tenant_id']) && (int)$_SESSION['view_tenant_id'] !== (int)$u['tenant_id']) {
+        $tenantBanner = '<div class="alert-note">أنت تدير حالياً بيئة الشركة: <strong>' . e($bName) . '</strong> (#'.$tid.') · <a href="?p=tenants">تبديل الشركة</a></div>';
+    }
+
     $saved = '';
     if ($u) {
         foreach (json_decode(setting('chat_' . (int)$u['id']) ?: '[]', true) ?: [] as $m) {
@@ -116,6 +128,7 @@ function render(string $title, string $body, string $subtitle = ''): void
         }
     }
     $chat = !$u || !license_valid() ? '' : '<div id="assistant"><section class="as-panel" hidden><div class="as-head">المساعد الذكي — ' . e($bName) . ' <button type="button" class="as-new">محادثة جديدة</button></div>'
+        . '<div class="as-privacy">تُعالج الرسائل بالذكاء الاصطناعي مع تنقيح البيانات الحساسة · <a href="?p=privacy">الخصوصية</a></div>'
         . '<div class="as-log" aria-live="polite"><p class="as-msg bot">أهلاً بك في ' . e($bName) . '، كيف أساعدك؟</p>' . $saved . '</div>'
         . '<form>' . csrf_field() . '<input type="text" name="message" maxlength="1000" placeholder="اكتب سؤالك" aria-label="سؤالك" autocomplete="off"><button type="submit">إرسال</button></form></section>'
         . '<button type="button" class="as-btn" aria-expanded="false" aria-label="المساعد الذكي">💬</button></div>'
@@ -134,7 +147,7 @@ function render(string $title, string $body, string $subtitle = ''): void
         . '</div>';
 
     $authIntro = !$u && in_array($cur, ['login', 'register', 'forgot', 'reset', 'verify'], true)
-        ? '<p class="auth-tagline">' . e(brand('tagline')) . '</p>'
+        ? '<p class="auth-tagline">' . e(brand('tagline', '', $tid)) . '</p>'
         : '';
 
     echo '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -142,7 +155,7 @@ function render(string $title, string $body, string $subtitle = ''): void
         . '<link rel="stylesheet" href="assets/style.css?v=' . filemtime(__DIR__ . '/../public/assets/style.css') . '">' . $qrScript . '<script src="assets/poll.js" defer></script></head>'
         . '<body data-theme="' . e($theme) . '" class="' . e($bodyClass) . '">'
         . "<header class=\"$headClass\"><div class=\"brand\">$brandHtml$toggleBtn</div><nav id=\"sideNav\">$nav</nav></header>"
-        . "<main><div class=\"page-head\"><h1>" . e($title) . "</h1>$subHtml$authIntro</div>$flashHtml$body" . ip_copyright_notice() . "</main>$chat</body></html>";
+        . "<main><div class=\"page-head\"><h1>" . e($title) . "</h1>$subHtml$authIntro</div>$tenantBanner$flashHtml$body" . ip_copyright_notice() . "</main>$chat</body></html>";
 }
 
 function form(string $action, string $inner, string $button = 'حفظ', string $extraClass = ''): string
@@ -158,8 +171,7 @@ function field(string $label, string $name, string $type = 'text', string $value
 {
     $r = $req ? ' required' : '';
     $ph = $placeholder !== '' ? ' placeholder="' . e($placeholder) . '"' : '';
-    // يمنع المتصفح من تعبئة كلمة مرور المدير داخل حقول المفاتيح
-    if (preg_match('/^(brevo_key|smtp_password|github_token|secret|key(_[a-z]+)?)$/', $name)) {
+    if (preg_match('/^(brevo_key|smtp_password|github_token|vt_key|secret|key(_[a-z]+)?)$/', $name)) {
         $ph .= ' autocomplete="new-password"';
     } elseif ($name === 'username') {
         $ph .= ' autocomplete="off"';
@@ -172,7 +184,7 @@ function field(string $label, string $name, string $type = 'text', string $value
 
 function files_field(): string
 {
-    return '<label><span>مرفقات (صور، PDF، نص)</span><input type="file" name="files[]" multiple accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt"></label>';
+    return '<label><span>مرفقات مفحوصة تلقائياً (صور، PDF، نص — يُقرأ محتوى PDF والنص للتحليل)</span><input type="file" name="files[]" multiple accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt"></label>';
 }
 
 function table(array $head, array $lines, string $emptyText = 'لا توجد بيانات لعرضها.'): string
@@ -195,7 +207,6 @@ function pager(int $page, int $totalPages, string $baseQuery): string
     return '<div class="pager">' . implode('', $links) . '</div>';
 }
 
-/** زر حذف يطلب تأكيداً صريحاً (سياسة CSP تمنع confirm() المضمنة) */
 function delete_box(string $action, string $do, string $label, string $warning): string
 {
     return '<details class="delete-box"><summary>' . e($label) . '</summary>'

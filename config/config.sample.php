@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : config.sample.php
  *  Description : نموذج الإعدادات
- *  Version     : 3.0.4
+ *  Version     : 3.0.5
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -23,7 +23,7 @@ return [
     'force_https' => true,                          // false للتجربة المحلية فقط
     'queue'       => 'inline',                      // 'worker' للأحمال العالية (شغّل worker.php)
     'backup_dir'  => null,                          // مسار اختياري خارج مجلد الويب للنسخ الاحتياطي
-    'catalog'     => '',                         // رابط https أو مسار ملف للأسعار والمنتجات
+    'catalog'     => '',                            // رابط https أو مسار ملف للأسعار والمنتجات
     'mail' => [
         'driver'     => 'log',                      // 'brevo' أو 'smtp' أو 'mail' أو 'log'
         'from'       => 'support@example.com',
@@ -39,6 +39,17 @@ return [
         'max_files'   => 3,
         'user_quota'  => 100 * 1024 * 1024,
         'total_quota' => 2 * 1024 * 1024 * 1024,
+    ],
+    'scanner' => [
+        'mode'          => 'builtin',               // 'builtin' | 'clamav' | 'virustotal' | 'clamav_vt' | 'off'
+        'clamav_socket' => '/var/run/clamav/clamd.ctl', // أو '127.0.0.1:3310'
+        'clamav_bin'    => '',                      // مسار clamscan إن لم يتوفر clamd
+        'vt_key'        => getenv('VIRUSTOTAL_API_KEY') ?: '',
+        'fail_closed'   => false,                   // true لرفض الرفع إذا تعذر الاتصال بالماسح الخارجي
+    ],
+    'privacy' => [
+        'redact_pii'     => true,                   // تنقيح البيانات الشخصية قبل الإرسال لمزود الذكاء
+        'retention_days' => 0,                      // 0 = دون حذف تلقائي؛ أو عدد الأيام لحذف التذاكر المغلقة
     ],
     'widget' => [
         'origins'      => [],                       // مثل ['https://www.example.com']

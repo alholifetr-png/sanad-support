@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : install.php
  *  Description : أداة التثبيت والترقية الآمنة عبر سطر الأوامر (CLI)
- *  Version     : 3.0.4
+ *  Version     : 3.0.5
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -36,7 +36,7 @@ if (!is_file($cfg)) {
     chmod($cfg, 0640);
     echo "تم إنشاء ملف الإعدادات: $cfg\n";
 }
-foreach (['storage', 'storage/uploads', 'storage/backups', 'storage/brand'] as $dir) {
+foreach (['storage', 'storage/uploads', 'storage/backups', 'storage/brand', 'storage/quarantine'] as $dir) {
     if (!is_dir(__DIR__ . '/' . $dir)) mkdir(__DIR__ . '/' . $dir, 0750, true);
 }
 
@@ -44,12 +44,13 @@ require __DIR__ . '/app/bootstrap.php';
 require __DIR__ . '/app/schema.php';
 migrate();
 
-if (row('SELECT id FROM users WHERE email = ?', [$email])) {
+if (row('SELECT id FROM users WHERE LOWER(email) = ? AND tenant_id = 1', [$email])) {
     exit("تمت ترقية قاعدة البيانات بنجاح. حساب المدير موجود مسبقاً.\n");
 }
 $password = bin2hex(random_bytes(9));
+$now = now();
 q(
-    "INSERT INTO users (name, email, password_hash, role, verified, created_at) VALUES ('المدير',?,?,'admin',1,?)",
-    [$email, hash_password($password), now()]
+    "INSERT INTO users (tenant_id, name, email, password_hash, role, verified, is_super, privacy_accepted_at, created_at) VALUES (1,'المدير',?,?,'admin',1,1,?,?)",
+    [$email, hash_password($password), $now, $now]
 );
 echo "تم التثبيت بنجاح.\nالبريد: $email\nكلمة المرور (تظهر مرة واحدة): $password\n";

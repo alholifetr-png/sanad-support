@@ -4,7 +4,7 @@
  *  --------------------------------------------------------------------
  *  File        : style.css
  *  Description : نظام التصميم المؤسسي الكامل، الثيمات، وبطاقات قائد الدعم
- *  Version     : 3.0.4
+ *  Version     : 3.0.5
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -375,27 +375,12 @@ body.is-auth-form .flash { max-width: 440px; margin-inline: auto; width: 100%; }
   background: linear-gradient(135deg, var(--surface) 0%, var(--surface-alt) 100%);
   border-inline-start: 4px solid var(--accent);
 }
-.ai-lead-title {
-  display: flex;
-  flex-direction: column;
-  gap: .1rem;
-}
-.ai-lead-card {
-  border-inline-start: 4px solid var(--accent);
-  background: var(--surface);
-}
-.ai-review-card {
-  border-inline-start: 4px solid var(--accent);
-}
-.ai-review-card.verdict-ready {
-  border-inline-start-color: #13794b;
-}
-.ai-review-card.verdict-needs_edit {
-  border-inline-start-color: var(--gold);
-}
-.ai-review-card.verdict-warning {
-  border-inline-start-color: #d92d20;
-}
+.ai-lead-title { display: flex; flex-direction: column; gap: .1rem; }
+.ai-lead-card { border-inline-start: 4px solid var(--accent); background: var(--surface); }
+.ai-review-card { border-inline-start: 4px solid var(--accent); }
+.ai-review-card.verdict-ready { border-inline-start-color: #13794b; }
+.ai-review-card.verdict-needs_edit { border-inline-start-color: var(--gold); }
+.ai-review-card.verdict-warning { border-inline-start-color: #d92d20; }
 .ai-review-feedback {
   padding: .75rem .9rem;
   background: var(--surface-alt);
@@ -608,6 +593,9 @@ tr:last-child td { border-bottom: 0; }
 .msg-body { overflow-wrap: anywhere; }
 .msg-h { margin: .65rem 0 .25rem; font-size: 1rem; }
 .att-item { margin: .55rem 0 0; font-size: .88rem; }
+.att-extract { margin: .35rem 0 0; font-size: .84rem; }
+.att-extract summary { color: var(--muted); font-weight: 500; }
+.att-extract pre { max-height: 160px; overflow-y: auto; direction: auto; text-align: start; font-size: .82rem; }
 .typing-box { border-inline-start: 4px solid var(--accent); font-weight: 600; }
 .confirm-card { border: 2px solid var(--accent); }
 .confirm-title { font-weight: 700; color: var(--accent); margin-bottom: .4rem; }
@@ -646,6 +634,13 @@ legend { font-weight: 700; padding: 0 .5rem; }
 }
 .as-panel[hidden] { display: none; }
 .as-head { background: var(--side-bg); color: #ffffff; padding: 12px 15px; font-weight: 700; }
+.as-privacy {
+  font-size: 11px;
+  padding: 5px 12px;
+  background: var(--surface-alt);
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
 .as-log { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .as-msg { margin: 0; padding: 8px 12px; border-radius: 14px; max-width: 88%; white-space: pre-wrap; overflow-wrap: anywhere; }
 .as-msg.me { align-self: flex-start; border: 1px solid var(--line); background: var(--surface-alt); }

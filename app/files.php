@@ -4,8 +4,8 @@
  *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
  *  --------------------------------------------------------------------
  *  File        : files.php
- *  Description : المرفقات
- *  Version     : 3.0.4
+ *  Description : المرفقات، فحص الأمان والفيروسات، واستخراج المحتوى
+ *  Version     : 3.0.5
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -49,11 +49,21 @@ function read_uploads(int $userId): array
             return [[], 'الأنواع المسموحة: صور وPDF ونص فقط.'];
         }
         $clean = preg_replace('/[\x00-\x1f\x7f"\\\\\/\x{202a}-\x{202e}\x{2066}-\x{2069}]/u', '', (string)$name) ?? '';
+        $cleanName = mb_substr($clean ?: 'file', -150);
+
+        // فحص أمني ومكافحة الفيروسات قبل القبول
+        $scan = scan_uploaded_file($f['tmp_name'][$i], $mime, $cleanName);
+        if (!$scan['clean']) {
+            return [[], $scan['reason']];
+        }
+
         $out[] = [
-            'tmp'  => $f['tmp_name'][$i],
-            'name' => mb_substr($clean ?: 'file', -150),
-            'mime' => $mime,
-            'size' => $size,
+            'tmp'         => $f['tmp_name'][$i],
+            'name'        => $cleanName,
+            'mime'        => $mime,
+            'size'        => $size,
+            'scan_status' => $scan['status'],
+            'scan_detail' => $scan['detail'],
         ];
     }
     if (count($out) > $cfg['max_files']) return [[], 'عدد المرفقات أكبر من المسموح.'];
@@ -66,17 +76,32 @@ function read_uploads(int $userId): array
     return [$out, null];
 }
 
-function save_uploads(array $files, int $ticketId, int $messageId): void
+function save_uploads(array $files, int $ticketId, int $messageId, ?int $tid = null): void
 {
+    $tenantId = $tid ?? tenant_id();
     foreach ($files as $f) {
         $stored = bin2hex(random_bytes(16));
-        if (!move_uploaded_file($f['tmp'], upload_dir() . "/$stored")) {
+        $dest   = upload_dir() . "/$stored";
+        if (!move_uploaded_file($f['tmp'], $dest)) {
             throw new RuntimeException('cannot store upload');
         }
-        chmod(upload_dir() . "/$stored", 0640);
+        chmod($dest, 0640);
+        $extracted = extract_attachment_text($dest, $f['mime']);
         q(
-            'INSERT INTO attachments (ticket_id, message_id, stored, name, mime, size, created_at) VALUES (?,?,?,?,?,?,?)',
-            [$ticketId, $messageId, $stored, $f['name'], $f['mime'], $f['size'], now()]
+            'INSERT INTO attachments (tenant_id, ticket_id, message_id, stored, name, mime, size, scan_status, scan_detail, extracted_text, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+            [
+                $tenantId,
+                $ticketId,
+                $messageId,
+                $stored,
+                $f['name'],
+                $f['mime'],
+                $f['size'],
+                (string)($f['scan_status'] ?? 'clean'),
+                mb_substr((string)($f['scan_detail'] ?? ''), 0, 250),
+                $extracted,
+                now(),
+            ]
         );
     }
 }
@@ -84,17 +109,18 @@ function save_uploads(array $files, int $ticketId, int $messageId): void
 function ticket_files(int $ticketId): array
 {
     $by = [];
-    foreach (rows('SELECT id, message_id, name, size FROM attachments WHERE ticket_id = ? ORDER BY id', [$ticketId]) as $a) {
+    foreach (rows('SELECT id, message_id, name, mime, size, scan_status, extracted_text FROM attachments WHERE ticket_id = ? ORDER BY id', [$ticketId]) as $a) {
         $by[(int)$a['message_id']][] = $a;
     }
     return $by;
 }
 
-function send_attachment(int $id, ?int $customerId, bool $notes): bool
+function send_attachment(int $id, ?int $customerId, bool $notes, ?int $tid = null): bool
 {
+    $tenantId = $tid ?? tenant_id();
     $a = row(
-        'SELECT a.*, t.user_id, m.kind FROM attachments a JOIN tickets t ON t.id = a.ticket_id JOIN messages m ON m.id = a.message_id WHERE a.id = ?',
-        [$id]
+        'SELECT a.*, t.user_id, m.kind FROM attachments a JOIN tickets t ON t.id = a.ticket_id JOIN messages m ON m.id = a.message_id WHERE a.id = ? AND a.tenant_id = ?',
+        [$id, $tenantId]
     );
     if (!$a || ($customerId !== null && (int)$a['user_id'] !== $customerId) || (!$notes && $a['kind'] === 'note')) {
         return false;

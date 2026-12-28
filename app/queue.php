@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : queue.php
  *  Description : معالجة طابور المهام في الخلفية وإرسال البريد الآمن
- *  Version     : 3.0.4
+ *  Version     : 3.0.5
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -15,9 +15,10 @@ declare(strict_types=1);
 
 function queued(): bool { return config('queue') === 'worker'; }
 
-function dispatch(string $type, array $payload): void
+function dispatch(string $type, array $payload, ?int $tid = null): void
 {
-    q("INSERT INTO jobs (type, payload, status, available_at) VALUES (?,?,'pending',?)", [$type, json_encode($payload), time()]);
+    $tenantId = $tid ?? tenant_id();
+    q("INSERT INTO jobs (tenant_id, type, payload, status, available_at) VALUES (?,?,?,'pending',?)", [$tenantId, $type, json_encode($payload), time()]);
 }
 
 function claim_job(array $types): ?array
@@ -35,7 +36,9 @@ function claim_job(array $types): ?array
 
 function run_job(array $job): void
 {
-    $p = json_decode($job['payload'], true) ?: [];
+    $p   = json_decode($job['payload'], true) ?: [];
+    $tid = max(1, (int)($job['tenant_id'] ?? 1));
+    set_tenant_context($tid);
     try {
         if ($job['type'] === 'mail') {
             $decoded = json_decode(decrypt((string)($p['enc'] ?? '')), true);
@@ -46,10 +49,11 @@ function run_job(array $job): void
                 (string)$decoded[0],
                 (string)$decoded[1],
                 (string)$decoded[2],
-                isset($decoded[3]) ? (string)$decoded[3] : null
+                isset($decoded[3]) ? (string)$decoded[3] : null,
+                $tid
             );
         } elseif ($job['type'] === 'tg') {
-            telegram_send((string)$p['text']);
+            telegram_send((string)$p['text'], $tid);
         } elseif ($job['type'] === 'ai') {
             $ticket = (int)$p['ticket'];
             if ((int)$job['attempts'] > 1) {
@@ -70,6 +74,8 @@ function run_job(array $job): void
             'UPDATE jobs SET status = ?, available_at = ?, error = ? WHERE id = ?',
             [$final ? 'failed' : 'pending', time() + 60 * ((int)$job['attempts'] ** 2), mb_substr($ex->getMessage(), 0, 500), $job['id']]
         );
+    } finally {
+        set_tenant_context(null);
     }
 }
 

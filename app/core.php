@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : core.php
  *  Description : النواة الأساسية، قاعدة البيانات، الجلسات، والأمان
- *  Version     : 3.0.4
+ *  Version     : 3.0.5
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -32,6 +32,8 @@ function config(?string $key = null): mixed
             'catalog'     => '',
             'mail'        => [],
             'uploads'     => [],
+            'scanner'     => [],
+            'privacy'     => [],
             'widget'      => [],
             'ai'          => [],
         ];
@@ -52,6 +54,17 @@ function config(?string $key = null): mixed
             'max_files'   => 3,
             'user_quota'  => 100 * 1024 * 1024,
             'total_quota' => 2 * 1024 * 1024 * 1024,
+        ];
+        $c['scanner'] += [
+            'mode'          => 'builtin',
+            'clamav_socket' => '/var/run/clamav/clamd.ctl',
+            'clamav_bin'    => '',
+            'vt_key'        => '',
+            'fail_closed'   => false,
+        ];
+        $c['privacy'] += [
+            'redact_pii'     => true,
+            'retention_days' => 0,
         ];
         $c['widget'] += ['origins' => [], 'allow_guests' => false];
         $c['ai'] += [
@@ -175,10 +188,11 @@ function rate_limit(string $bucket, int $max, int $seconds): bool
     return (int)row('SELECT COUNT(*) n FROM rate_hits WHERE bucket = ?', [$k])['n'] <= $max;
 }
 
-function audit(string $action, string $detail = '', ?int $userId = null): void
+function audit(string $action, string $detail = '', ?int $userId = null, ?int $tid = null): void
 {
-    q('INSERT INTO audit_log (user_id, action, detail, ip, created_at) VALUES (?,?,?,?,?)',
-      [$userId ?? ($_SESSION['uid'] ?? null), $action, mb_substr($detail, 0, 1000), client_ip(), now()]);
+    $tenantId = $tid ?? (function_exists('tenant_id') ? tenant_id() : 1);
+    q('INSERT INTO audit_log (tenant_id, user_id, action, detail, ip, created_at) VALUES (?,?,?,?,?,?)',
+      [$tenantId, $userId ?? ($_SESSION['uid'] ?? null), $action, mb_substr($detail, 0, 1000), client_ip(), now()]);
 }
 
 /* ---------- إعدادات محفوظة ---------- */
@@ -214,9 +228,11 @@ function user(): ?array
 function login_session(array $u): void
 {
     session_regenerate_id(true);
-    $_SESSION['uid']  = (int)$u['id'];
-    $_SESSION['pw']   = hash('sha256', $u['password_hash']);
-    $_SESSION['csrf'] = bin2hex(random_bytes(32));
+    $_SESSION['uid']       = (int)$u['id'];
+    $_SESSION['pw']        = hash('sha256', $u['password_hash']);
+    $_SESSION['csrf']      = bin2hex(random_bytes(32));
+    $_SESSION['tenant_id'] = max(1, (int)($u['tenant_id'] ?? 1));
+    unset($_SESSION['view_tenant_id']);
 }
 function require_role(string ...$roles): array
 {

@@ -4,8 +4,8 @@
  *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
  *  --------------------------------------------------------------------
  *  File        : api.php
- *  Description : واجهة REST API
- *  Version     : 3.0.4
+ *  Description : واجهة REST API مع عزل الشركات وفحص المرفقات والخصوصية
+ *  Version     : 3.0.5
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -55,22 +55,29 @@ if (!license_valid()) out(503, ['error' => 'service unavailable']);
 if ($route === 'session' && $method === 'POST') {
     if (!config('widget')['origins']) out(403, ['error' => 'widget disabled']);
     if (!rate_limit('wsession:' . client_ip(), 30, 900)) out(429, ['error' => 'too many requests']);
+
+    $tSlug = strtolower(preg_replace('/[^a-z0-9_-]/i', '', $str('tenant', 40) ?: (string)($_GET['t'] ?? '')) ?? '');
+    $tRow  = $tSlug !== '' ? row('SELECT id FROM tenants WHERE slug = ? AND active = 1', [$tSlug]) : null;
+    $tid   = $tRow ? (int)$tRow['id'] : 1;
+    set_tenant_context($tid);
+
     $identity = $str('identity', 2000);
     if ($identity !== '') {
-        $secret = setting('widget_secret');
+        $secret = tsetting('widget_secret', $tid);
         $p = read_signed($identity, $secret ? decrypt($secret) : '');
         if (!$p || $p['exp'] > time() + 3600) out(401, ['error' => 'invalid identity']);
-        $u = trusted_customer((string)($p['email'] ?? ''), (string)($p['name'] ?? ''));
+        $u = trusted_customer((string)($p['email'] ?? ''), (string)($p['name'] ?? ''), $tid);
         if (!$u) out(403, ['error' => 'account not allowed']);
     } else {
         if (!config('widget')['allow_guests']) out(401, ['error' => 'identity required']);
         if (!rate_limit('guest:' . client_ip(), 5, 3600)) out(429, ['error' => 'too many requests']);
         $email = 'guest-' . bin2hex(random_bytes(12)) . '@guest.invalid';
-        q("INSERT INTO users (name, email, password_hash, role, verified, is_guest, created_at) VALUES (?,?,'!','customer',1,1,?)", [$str('name', 100) ?: 'زائر', $email, now()]);
-        $u = row('SELECT * FROM users WHERE email = ?', [$email]);
+        $now   = now();
+        q("INSERT INTO users (tenant_id, name, email, password_hash, role, verified, is_guest, privacy_accepted_at, created_at) VALUES (?,?,?,'!','customer',1,1,?,?)", [$tid, $str('name', 100) ?: 'زائر', $email, $now, $now]);
+        $u = row('SELECT * FROM users WHERE tenant_id = ? AND email = ?', [$tid, $email]);
     }
     $ttl = $u['is_guest'] ? 86400 : 7200;
-    $p   = b64u(json_encode(['u' => (int)$u['id'], 'h' => fingerprint($u), 'exp' => time() + $ttl]));
+    $p   = b64u(json_encode(['u' => (int)$u['id'], 'tid' => $tid, 'h' => fingerprint($u), 'exp' => time() + $ttl]));
     out(200, ['token' => "$p." . hash_hmac('sha256', $p, session_key()), 'expires_in' => $ttl, 'is_guest' => (bool)$u['is_guest']]);
 }
 
@@ -79,37 +86,50 @@ $token  = preg_match('/^Bearer\s+(\S+)$/i', $auth, $m) ? $m[1] : (string)($_SERV
 $server = false;
 $me     = null;
 $key    = null;
+$tid    = 1;
+
 if (str_starts_with($token, 'sk_')) {
-    $server = (bool)($key = row('SELECT id FROM api_keys WHERE hash = ? AND active = 1', [hash('sha256', $token)]));
+    $key = row('SELECT id, tenant_id FROM api_keys WHERE hash = ? AND active = 1', [hash('sha256', $token)]);
+    if ($key) {
+        $server = true;
+        $tid    = max(1, (int)($key['tenant_id'] ?? 1));
+    }
 } elseif ($p = read_signed($token, session_key())) {
     $me = row("SELECT * FROM users WHERE id = ? AND active = 1 AND role = 'customer'", [(int)$p['u']]);
     if ($me && !hash_equals(fingerprint($me), (string)($p['h'] ?? ''))) $me = null;
+    if ($me) {
+        $tid = max(1, (int)($me['tenant_id'] ?? 1));
+        if (isset($p['tid']) && (int)$p['tid'] !== $tid) $me = null;
+    }
 }
 if (!$server && !$me) {
     if (!rate_limit('api-fail:' . client_ip(), 30, 900)) out(429, ['error' => 'too many requests']);
     out(401, ['error' => 'unauthorized']);
 }
+set_tenant_context($tid);
+
 $who = $server ? 'key:' . $key['id'] : 'user:' . $me['id'];
 if (!rate_limit("api:$who", $server ? 600 : 240, 300)) out(429, ['error' => 'too many requests']);
 
-function load_ticket(int $id, ?array $me): array
+function load_ticket(int $id, ?array $me, int $tid): array
 {
-    $t = row("SELECT t.* FROM tickets t JOIN users u ON u.id = t.user_id WHERE t.id = ? AND u.role = 'customer'", [$id]);
+    $t = row("SELECT t.* FROM tickets t JOIN users u ON u.id = t.user_id WHERE t.id = ? AND t.tenant_id = ? AND u.role = 'customer'", [$id, $tid]);
     if (!$t || ($me && (int)$t['user_id'] !== (int)$me['id'])) out(404, ['error' => 'not found']);
     return $t;
 }
 
 function ticket_json(int $id): array
 {
-    $t     = row('SELECT id, subject, status, priority, created_at, updated_at FROM tickets WHERE id = ?', [$id]);
+    $t     = row('SELECT id, subject, status, priority, ai_opt_out, created_at, updated_at FROM tickets WHERE id = ?', [$id]);
     $files = ticket_files($id);
+    $t['ai_opt_out'] = !empty($t['ai_opt_out']);
     $t['messages'] = array_map(
         fn($m) => [
             'id'          => (int)$m['id'],
             'from'        => $m['kind'],
             'body'        => $m['body'],
             'created_at'  => $m['created_at'],
-            'attachments' => array_map(fn($a) => ['id' => (int)$a['id'], 'name' => $a['name'], 'size' => (int)$a['size']], $files[(int)$m['id']] ?? []),
+            'attachments' => array_map(fn($a) => ['id' => (int)$a['id'], 'name' => $a['name'], 'size' => (int)$a['size'], 'scan_status' => $a['scan_status'] ?? 'clean'], $files[(int)$m['id']] ?? []),
         ],
         rows("SELECT * FROM messages WHERE ticket_id = ? AND kind <> 'note' ORDER BY id", [$id])
     );
@@ -136,8 +156,8 @@ function guard_messages(?array $me, string $who): void
 function uploads_or_fail(int $userId): array { [$f, $e] = read_uploads($userId); if ($e) out(422, ['error' => $e]); return $f; }
 
 if ($route === 'tickets' && $method === 'GET') {
-    $uid = $me ? (int)$me['id'] : (int)(row("SELECT id FROM users WHERE email = ? AND role = 'customer'", [mb_strtolower($str('email', 190, $_GET))])['id'] ?? 0);
-    out(200, ['tickets' => rows('SELECT id, subject, status, priority, updated_at FROM tickets WHERE user_id = ? ORDER BY id DESC LIMIT 50', [$uid])]);
+    $uid = $me ? (int)$me['id'] : (int)(row("SELECT id FROM users WHERE tenant_id = ? AND LOWER(email) = ? AND role = 'customer'", [$tid, mb_strtolower($str('email', 190, $_GET))])['id'] ?? 0);
+    out(200, ['tickets' => rows('SELECT id, subject, status, priority, updated_at FROM tickets WHERE tenant_id = ? AND user_id = ? ORDER BY id DESC LIMIT 50', [$tid, $uid])]);
 }
 if ($route === 'tickets' && $method === 'POST') {
     $subject = $str('subject', 190);
@@ -146,20 +166,21 @@ if ($route === 'tickets' && $method === 'POST') {
     $u = $me;
     if ($server) {
         $c = is_array($in['customer'] ?? null) ? $in['customer'] : [];
-        $u = trusted_customer($str('email', 190, $c), $str('name', 100, $c));
+        $u = trusted_customer($str('email', 190, $c), $str('name', 100, $c), $tid);
         if (!$u) out(422, ['error' => 'invalid customer']);
     }
     if (!rate_limit('ticket:' . $u['id'], $server ? 30 : 10, 3600)) out(429, ['error' => 'too many tickets']);
     guard_messages($me, $who);
-    $tid = create_ticket((int)$u['id'], $subject, $body, uploads_or_fail((int)$u['id']));
-    out(201, ticket_json($tid));
+    $optOut = !empty($in['ai_opt_out']);
+    $newTid = create_ticket((int)$u['id'], $subject, $body, uploads_or_fail((int)$u['id']), 0, 'normal', $str('product', 100), $optOut, $tid);
+    out(201, ticket_json($newTid));
 }
 if ($route === 'ticket' && $method === 'GET') {
-    load_ticket($id, $me);
+    load_ticket($id, $me, $tid);
     out(200, ticket_json($id));
 }
 if ($route === 'reply' && $method === 'POST') {
-    $t    = load_ticket($id, $me);
+    $t    = load_ticket($id, $me, $tid);
     $body = $str('body', 8000);
     if ($body === '') out(422, ['error' => 'body required']);
     if ($t['status'] === 'closed') out(409, ['error' => 'ticket closed']);
@@ -168,9 +189,9 @@ if ($route === 'reply' && $method === 'POST') {
     out(200, ticket_json($id));
 }
 if ($route === 'confirm' && $method === 'POST') {
-    $t = load_ticket($id, $me);
+    $t = load_ticket($id, $me, $tid);
     if ($t['status'] === 'closed') out(409, ['error' => 'ticket closed']);
-    $customer = row('SELECT * FROM users WHERE id = ?', [$t['user_id']]);
+    $customer = row('SELECT * FROM users WHERE id = ? AND tenant_id = ?', [$t['user_id'], $tid]);
     if (!$customer || $customer['is_guest']) out(403, ['error' => 'guests cannot confirm actions']);
     $cid = (int)($in['cid'] ?? 0);
     $yes = $str('answer', 3) === 'yes';
@@ -181,7 +202,7 @@ if ($route === 'confirm' && $method === 'POST') {
         out(410, ['error' => 'confirmation expired']);
     }
     if (q("UPDATE confirmations SET status = ? WHERE id = ? AND status = 'pending'", [$yes ? 'done' : 'rejected', $c['id']])->rowCount() === 1) {
-        $a = row('SELECT * FROM actions WHERE id = ? AND enabled = 1', [$c['action_id']]);
+        $a = row('SELECT * FROM actions WHERE id = ? AND tenant_id = ? AND enabled = 1', [$c['action_id'], $tid]);
         $result = !$yes
             ? 'رفضت تنفيذ الإجراء.'
             : ($a
@@ -194,14 +215,14 @@ if ($route === 'confirm' && $method === 'POST') {
     out(200, ticket_json($id));
 }
 if ($route === 'close' && $method === 'POST') {
-    load_ticket($id, $me);
-    q("UPDATE tickets SET status = 'closed', updated_at = ? WHERE id = ?", [now(), $id]);
+    load_ticket($id, $me, $tid);
+    q("UPDATE tickets SET status = 'closed', updated_at = ? WHERE id = ? AND tenant_id = ?", [now(), $id, $tid]);
     cancel_confirmations($id);
-    audit('ticket.status', "$id closed $who");
+    audit('ticket.status', "$id closed $who", null, $tid);
     out(200, ticket_json($id));
 }
 if ($route === 'attachment' && $method === 'GET') {
-    if (!send_attachment($id, $me ? (int)$me['id'] : null, false)) out(404, ['error' => 'not found']);
+    if (!send_attachment($id, $me ? (int)$me['id'] : null, false, $tid)) out(404, ['error' => 'not found']);
     exit;
 }
 out(404, ['error' => 'unknown route']);

@@ -4,8 +4,8 @@
  *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
  *  --------------------------------------------------------------------
  *  File        : providers.php
- *  Description : مزودو نماذج الذكاء
- *  Version     : 3.0.4
+ *  Description : مزودو نماذج الذكاء الاصطناعي ومحرك المتجهات (Embeddings)
+ *  Version     : 3.0.5
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -21,6 +21,14 @@ const PROVIDERS = [
     'mistral'    => ['Mistral AI', 'https://api.mistral.ai/v1'],
     'deepseek'   => ['DeepSeek', 'https://api.deepseek.com/v1'],
     'anthropic'  => ['Anthropic Claude', 'https://api.anthropic.com/v1'],
+];
+
+const EMBED_MODELS = [
+    ''                                      => 'محلي ذكي (BM25 + جذور عربية + N-gram) — بدون API',
+    'openai:text-embedding-3-small'         => 'OpenAI — text-embedding-3-small (موصى به)',
+    'google:text-embedding-004'             => 'Google Gemini — text-embedding-004',
+    'openrouter:openai/text-embedding-3-small' => 'OpenRouter — text-embedding-3-small',
+    'mistral:mistral-embed'                 => 'Mistral — mistral-embed',
 ];
 
 function ai_key(string $p): string
@@ -41,6 +49,16 @@ function ai_choice(?string $wanted): string
     if ($wanted && in_array($wanted, $on, true)) return $wanted;
     $def = setting('ai_default');
     return in_array($def, $on, true) ? $def : ($on[0] ?? 'anthropic:' . config('ai')['model']);
+}
+
+function ai_embed_model(): string
+{
+    $m = setting('ai_embed_model');
+    if ($m !== '' && isset(EMBED_MODELS[$m])) {
+        [$p] = explode(':', $m, 2);
+        if (ai_key($p) !== '') return $m;
+    }
+    return '';
 }
 
 function ai_http(string $p, string $url, ?array $payload = null): array
@@ -78,6 +96,28 @@ function ai_http(string $p, string $url, ?array $payload = null): array
     return ['ok' => false, 'code' => $code, 'data' => $d, 'error' => $apiErr ?: ($err ?: "HTTP $code")];
 }
 
+/** توليد متجه دلالي (Embedding Vector) للنصوص */
+function ai_embed(string $text, ?string $embedModel = null): ?array
+{
+    $chosen = $embedModel ?? ai_embed_model();
+    if ($chosen === '' || !str_contains($chosen, ':')) return null;
+    [$p, $model] = explode(':', $chosen, 2);
+    if (!isset(PROVIDERS[$p]) || $p === 'anthropic' || ai_key($p) === '') return null;
+
+    $clean = mb_substr(trim($text), 0, 6000);
+    if ($clean === '') return null;
+
+    $r = ai_http($p, PROVIDERS[$p][1] . '/embeddings', [
+        'model' => $model,
+        'input' => $clean,
+    ]);
+    if (!$r['ok']) return null;
+
+    $vec = $r['data']->data[0]->embedding ?? null;
+    if (!is_array($vec) || count($vec) < 8) return null;
+    return array_map('floatval', $vec);
+}
+
 function ai_fetch_models(string $p, ?string &$error = null): array
 {
     $r = ai_http($p, PROVIDERS[$p][1] . '/models' . ($p === 'anthropic' ? '?limit=1000' : ''));
@@ -89,7 +129,6 @@ function ai_fetch_models(string $p, ?string &$error = null): array
     return array_values(preg_grep('~embed|whisper|tts|audio|image|imagen|veo|dall|moderation|guard|realtime|transcri~i', $ids, PREG_GREP_INVERT));
 }
 
-/** ترتيب المحاولة: المطلوب ثم الافتراضي ثم بقية المفعّلة، والمتعطل مؤخراً في الآخر */
 function ai_candidates(string $first): array
 {
     $all = array_unique([$first, ai_choice(null), ...ai_enabled()]);
@@ -102,11 +141,10 @@ function ai_candidates(string $first): array
     return [...$ok, ...$cool];
 }
 
-/** يستدعي النموذج، وعند تعطله ينتقل تلقائياً إلى التالي */
 function ai_call(array $payload): array
 {
     $start = time();
-    $last = null;
+    $last  = null;
     foreach (ai_candidates($payload['model']) as $m) {
         try {
             return ai_call_one(['model' => $m] + $payload);
@@ -125,7 +163,6 @@ function ai_call_one(array $payload): array
     [$p, $model] = explode(':', $payload['model'], 2);
     $payload['model'] = $model;
     if ($p === 'anthropic') {
-        // حذف الحقول الإضافية القادمة من مزود آخر
         foreach ($payload['messages'] as &$mm) {
             if (!is_array($mm['content'])) continue;
             $mm['content'] = array_map(function ($b) {
@@ -159,12 +196,11 @@ function ai_call_one(array $payload): array
         foreach ($m['content'] as $b) {
             $b = (object)$b;
             if ($b->type === 'tool_result') {
-                $msgs[] = ['role' => 'tool', 'tool_call_id' => $b->tool_use_id, 'content' => (string)$b->content];
+                $msgs[] = ['role' => 'tool', 'tool_use_id' => $b->tool_use_id, 'content' => (string)$b->content];
             } elseif ($b->type === 'tool_use') {
                 if (($b->raw_from ?? '') === "$p:$model") {
                     $calls[] = $b->raw;
                 } else {
-                    // استدعاء أداة بدأه نموذج آخر: نعيد بناءه بالصيغة العامة
                     $c = ['id' => $b->id, 'type' => 'function', 'function' => ['name' => $b->name, 'arguments' => json_encode($b->input, JSON_UNESCAPED_UNICODE)]];
                     if ($p === 'google') $c['extra_content'] = ['google' => ['thought_signature' => 'skip_thought_signature_validator']];
                     $calls[] = $c;
@@ -198,11 +234,11 @@ function ai_call_one(array $payload): array
     if (!empty($m->content)) $content[] = (object)['type' => 'text', 'text' => $m->content];
     foreach ($m->tool_calls ?? [] as $c) {
         $content[] = (object)[
-            'type'  => 'tool_use',
-            'id'    => $c->id,
-            'name'  => $c->function->name,
-            'input' => json_decode($c->function->arguments ?: '{}') ?: new stdClass(),
-            'raw'   => $c,
+            'type'     => 'tool_use',
+            'id'       => $c->id,
+            'name'     => $c->function->name,
+            'input'    => json_decode($c->function->arguments ?: '{}') ?: new stdClass(),
+            'raw'      => $c,
             'raw_from' => "$p:$model",
         ];
     }

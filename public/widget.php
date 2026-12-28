@@ -4,8 +4,8 @@
  *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
  *  --------------------------------------------------------------------
  *  File        : widget.php
- *  Description : صفحة الودجت المضمّن للمواقع والمتاجر الإلكترونية
- *  Version     : 3.0.4
+ *  Description : صفحة الودجت المضمّن للمواقع والمتاجر مع دعم تعدد الشركات
+ *  Version     : 3.0.5
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -25,8 +25,10 @@ header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
 header('Cache-Control: no-store');
 
-$bName = brand_name();
-$theme = brand('theme');
+$tid   = tenant_id();
+$bName = brand_name($tid);
+$theme = brand('theme', '', $tid);
+$slug  = (string)(current_tenant($tid)['slug'] ?? 'default');
 ?>
 <!doctype html>
 <html lang="ar" dir="rtl">
@@ -36,13 +38,13 @@ $theme = brand('theme');
 <title><?= e($bName) ?></title>
 <link rel="stylesheet" href="assets/widget.css?v=<?= e(APP_VERSION) ?>">
 </head>
-<body data-theme="<?= e($theme) ?>" data-origins="<?= e(implode(' ', $origins)) ?>" data-guests="<?= config('widget')['allow_guests'] ? '1' : '0' ?>">
+<body data-theme="<?= e($theme) ?>" data-tenant="<?= e($slug) ?>" data-origins="<?= e(implode(' ', $origins)) ?>" data-guests="<?= config('widget')['allow_guests'] ? '1' : '0' ?>">
 <header>
   <div class="w-brand">
     <?= brand_mark_html('w-logo') ?>
     <div>
       <span class="w-title"><?= e($bName) ?></span>
-      <small class="w-sub"><?= e(brand('tagline')) ?></small>
+      <small class="w-sub"><?= e(brand('tagline', '', $tid)) ?></small>
     </div>
   </div>
   <div class="w-actions">
