@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : scanner.php
  *  Description : فحص المرفقات من الفيروسات واستخراج محتوى المستندات للذكاء
- *  Version     : 3.0.5
+ *  Version     : 3.0.6
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -15,7 +15,7 @@ declare(strict_types=1);
 
 function scanner_config(?int $tid = null): array
 {
-    $def = config('scanner') ?: [];
+    $def  = config('scanner') ?: [];
     $mode = tsetting('scan_mode', $tid) ?: (string)($def['mode'] ?? 'builtin');
     if (!in_array($mode, ['builtin', 'clamav', 'virustotal', 'clamav_vt', 'off'], true)) {
         $mode = 'builtin';
@@ -31,15 +31,11 @@ function scanner_config(?int $tid = null): array
 }
 
 /**
- * فحص أمني شامل للملفات المرفوعة:
- * 1) التحقق من Magic Bytes وبنية الملف ومنع ملفات Polyglot و PHP/Script
- * 2) بصمة EICAR القياسية وكائنات PDF الخطرة (/JavaScript, /Launch, /OpenAction)
- * 3) ClamAV (عبر socket clamd INSTREAM أو أداة clamscan)
- * 4) VirusTotal API v3 (فحص بصمة SHA-256)
+ * فحص أمني شامل للملفات المرفوعة
  *
  * @return array{clean:bool, status:string, reason:string, detail:string}
  */
-function scan_uploaded_file(string $tmpPath, string $mime, string $origName): array
+function scan_uploaded_file(string $tmpPath, string $mime, string $origName, bool $logAudit = true): array
 {
     $cfg = scanner_config();
     if ($cfg['mode'] === 'off') {
@@ -53,7 +49,7 @@ function scan_uploaded_file(string $tmpPath, string $mime, string $origName): ar
 
     // 1. اختبار بصمة EICAR القياسية للفيروسات
     if (str_contains($bytes, 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE')) {
-        audit('upload.malware', "EICAR detected in $origName");
+        if ($logAudit) audit('upload.malware', "EICAR detected in $origName");
         return ['clean' => false, 'status' => 'infected', 'reason' => 'تم رفض الملف: تم رصد توقيع اختبار فيروس (EICAR).', 'detail' => 'EICAR'];
     }
 
@@ -78,9 +74,8 @@ function scan_uploaded_file(string $tmpPath, string $mime, string $origName): ar
         if (!str_starts_with(ltrim($bytes), '%PDF-')) {
             return ['clean' => false, 'status' => 'rejected', 'reason' => 'ملف PDF غير صالح.', 'detail' => 'invalid pdf header'];
         }
-        // فحص كائنات PDF النشطة والخطرة
         if (preg_match('/\/(JavaScript|JS|Launch|SubmitForm|ImportData|RichMedia|EmbeddedFile)\b/i', $bytes, $m)) {
-            audit('upload.malware', "Dangerous PDF object {$m[0]} in $origName");
+            if ($logAudit) audit('upload.malware', "Dangerous PDF object {$m[0]} in $origName");
             return ['clean' => false, 'status' => 'rejected', 'reason' => 'تم رفض ملف PDF لاحتوائه على محتوى نشط أو برمجي غير مسموح (' . $m[1] . ').', 'detail' => 'pdf active object: ' . $m[1]];
         }
     } elseif ($mime === 'text/plain') {
@@ -91,11 +86,11 @@ function scan_uploaded_file(string $tmpPath, string $mime, string $origName): ar
 
     // منع شيفرات PHP/WebShell المحقونة داخل الصور أو المستندات (Polyglot)
     if ($mime !== 'text/plain' && preg_match('/<\?(?:php|=)|\b__HALT_COMPILER\s*\(/i', $bytes)) {
-        audit('upload.malware', "PHP polyglot payload in $origName");
+        if ($logAudit) audit('upload.malware', "PHP polyglot payload in $origName");
         return ['clean' => false, 'status' => 'infected', 'reason' => 'تم رفض الملف لاحتوائه على شيفرة برمجية مدمجة مريبة.', 'detail' => 'php tag inside binary'];
     }
     if (str_starts_with($mime, 'image/') && preg_match('/<script\b|<iframe\b|onload\s*=|onerror\s*=/i', $bytes)) {
-        audit('upload.malware', "HTML/JS payload inside image $origName");
+        if ($logAudit) audit('upload.malware', "HTML/JS payload inside image $origName");
         return ['clean' => false, 'status' => 'infected', 'reason' => 'تم رفض الصورة لاحتوائها على وسوم HTML/JS مريبة.', 'detail' => 'script inside image'];
     }
 
@@ -105,7 +100,7 @@ function scan_uploaded_file(string $tmpPath, string $mime, string $origName): ar
     if (in_array($cfg['mode'], ['clamav', 'clamav_vt'], true)) {
         $clam = scan_with_clamav($tmpPath, $cfg);
         if ($clam['status'] === 'infected') {
-            audit('upload.malware', "ClamAV {$clam['detail']} in $origName");
+            if ($logAudit) audit('upload.malware', "ClamAV {$clam['detail']} in $origName");
             return ['clean' => false, 'status' => 'infected', 'reason' => 'تم حظر الملف: اكتشف محرك الفحص الفيروسي تهديداً (' . $clam['detail'] . ').', 'detail' => 'clamav:' . $clam['detail']];
         }
         if ($clam['status'] === 'error') {
@@ -122,7 +117,7 @@ function scan_uploaded_file(string $tmpPath, string $mime, string $origName): ar
     if (in_array($cfg['mode'], ['virustotal', 'clamav_vt'], true) && $cfg['vt_key'] !== '') {
         $vt = scan_with_virustotal($tmpPath, $cfg['vt_key']);
         if ($vt['status'] === 'infected') {
-            audit('upload.malware', "VirusTotal {$vt['detail']} in $origName");
+            if ($logAudit) audit('upload.malware', "VirusTotal {$vt['detail']} in $origName");
             return ['clean' => false, 'status' => 'infected', 'reason' => 'تم حظر الملف بناءً على سمعة الفحص السحابي (' . $vt['detail'] . ').', 'detail' => 'vt:' . $vt['detail']];
         }
         if ($vt['status'] === 'error' && $cfg['fail_closed']) {
@@ -139,7 +134,7 @@ function scan_with_clamav(string $filePath, array $cfg): array
     $sockAddr = trim((string)$cfg['clamav_socket']);
     if ($sockAddr !== '') {
         $target = str_contains($sockAddr, ':') ? "tcp://$sockAddr" : "unix://$sockAddr";
-        $sock = @stream_socket_client($target, $errno, $errstr, 3);
+        $sock   = @stream_socket_client($target, $errno, $errstr, 3);
         if ($sock) {
             try {
                 stream_set_timeout($sock, 15);
@@ -203,19 +198,17 @@ function scan_with_virustotal(string $filePath, string $apiKey): array
     if ($code === 404) return ['status' => 'clean', 'detail' => 'vt:unknown_hash'];
     if ($code !== 200 || !is_string($res)) return ['status' => 'error', 'detail' => "vt:http_$code"];
 
-    $j = json_decode($res, true);
+    $j     = json_decode($res, true);
     $stats = $j['data']['attributes']['last_analysis_stats'] ?? [];
-    $mal = (int)($stats['malicious'] ?? 0);
-    $sus = (int)($stats['suspicious'] ?? 0);
+    $mal   = (int)($stats['malicious'] ?? 0);
+    $sus   = (int)($stats['suspicious'] ?? 0);
     if ($mal > 0 || $sus > 1) {
         return ['status' => 'infected', 'detail' => "malicious=$mal,suspicious=$sus"];
     }
     return ['status' => 'clean', 'detail' => 'vt:clean'];
 }
 
-/**
- * استخراج المحتوى النصي من المرفقات (.txt و .pdf) ليتمكن المساعد الذكي من تحليله
- */
+/** استخراج المحتوى النصي من المرفقات (.txt و .pdf) ليتمكن المساعد الذكي من تحليله */
 function extract_attachment_text(string $path, string $mime): string
 {
     if (!is_file($path)) return '';
@@ -263,7 +256,6 @@ function extract_pdf_with_pdftotext(string $path): string
     return '';
 }
 
-/** مستخرج نصوص PDF بـ PHP خالص يدعم الجداول المضغوطة FlateDecode */
 function extract_pdf_pure_php(string $path): string
 {
     $raw = @file_get_contents($path, false, null, 0, 5 * 1024 * 1024);
@@ -273,12 +265,12 @@ function extract_pdf_pure_php(string $path): string
     if (preg_match_all('/stream\r?\n(.*?)\r?\n?endstream/s', $raw, $streams)) {
         foreach ($streams[1] as $st) {
             $decoded = $st;
-            if (strlen($st) > 2 && ($st[0] === "\x78" || str_contains(substr($raw, max(0, strpos($raw, $st) - 120), 120), 'FlateDecode'))) {
+            if (strlen($st) > 2 && ($st[0] === "\x78" || str_contains(substr($raw, max(0, (int)strpos($raw, $st) - 120), 120), 'FlateDecode'))) {
                 $u = @gzuncompress($st);
                 if ($u === false) $u = @gzinflate($st);
                 if (is_string($u)) $decoded = $u;
             }
-            if (!str_contains($decoded, 'BT') || !str_contains($decoded, 'Tj') && !str_contains($decoded, 'TJ')) {
+            if (!str_contains($decoded, 'BT') || (!str_contains($decoded, 'Tj') && !str_contains($decoded, 'TJ'))) {
                 continue;
             }
             if (preg_match_all('/BT(.*?)ET/s', $decoded, $btBlocks)) {
@@ -304,7 +296,7 @@ function extract_pdf_pure_php(string $path): string
 
 function decode_pdf_string(string $s): string
 {
-    $s = preg_replace_callback('/\\\\([0-7]{1,3})/', fn($m) => chr(octdec($m[1])), $s) ?? $s;
+    $s = preg_replace_callback('/\\\\([0-7]{1,3})/', fn($m) => chr((int)octdec($m[1])), $s) ?? $s;
     $s = strtr($s, ['\\n' => "\n", '\\r' => "\r", '\\t' => "\t", '\\(' => '(', '\\)' => ')', '\\\\' => '\\']);
     if (str_starts_with($s, "\xFE\xFF")) {
         $conv = @mb_convert_encoding(substr($s, 2), 'UTF-8', 'UTF-16BE');

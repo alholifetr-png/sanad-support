@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : index.php
  *  Description : الموجه الرئيسي ولوحة التحكم وبوابة العملاء ومركز المساعدة
- *  Version     : 3.0.5
+ *  Version     : 3.0.6
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -39,6 +39,16 @@ if (!filter_var(config('app_url'), FILTER_VALIDATE_URL)) {
 }
 register_shutdown_function('flush_inline');
 start_session();
+
+// ترقية تلقائية لقاعدة البيانات عند رفع ملفات التحديث يدوياً دون تشغيل install.php
+try {
+    if (setting('db_schema_ver') !== APP_VERSION) {
+        require_once __DIR__ . '/../app/schema.php';
+        migrate();
+    }
+} catch (Throwable $ex) {
+    error_log('auto-migrate: ' . $ex->getMessage());
+}
 
 $page = is_string($_GET['p'] ?? null) ? $_GET['p'] : 'tickets';
 $id   = (int)($_GET['id'] ?? 0);
@@ -512,7 +522,7 @@ case 'ticket':
         } elseif ($do === 'article' && $staff) {
             if (!license_valid() || !rate_limit('draft:' . $u['id'], 20, 600)) abort(429, 'تمهّل قليلاً.');
             try {
-                $artBody = ai_article($t);
+                $artBody  = ai_article($t);
                 $artTitle = mb_substr($t['subject'], 0, 190);
                 q('INSERT INTO articles (tenant_id, title, body, published, staff_only) VALUES (?,?,?,0,1)', [$tid, $artTitle, $artBody]);
                 flash('حُفظت مسودة للموظفين في قاعدة المعرفة. راجعها ثم انشرها.');
@@ -829,7 +839,6 @@ case 'branding':
 
 case 'security':
     require_role('admin');
-    require_once dirname(__DIR__) . '/tools/security_audit.php';
     $checks = run_security_audit();
     $rowsHtml = array_map(function ($c) {
         $badge = match ($c['status']) {
@@ -903,7 +912,7 @@ case 'dashboard':
     $mc = mail_config($tid);
     $sc = scanner_config($tid);
     $health = '<div class="card"><h3>حالة النظام والهوية والأمان</h3><ul class="health-list">'
-        . '<li>الشركة / المركز المفعّل: <strong>' . e(brand_name($tid)) . '</strong> (#'.$tid.') (<a href="?p=branding">تخصيص الهوية</a>)</li>'
+        . '<li>الشركة / المركز المفعّل: <strong>' . e(brand_name($tid)) . '</strong> (#' . $tid . ') (<a href="?p=branding">تخصيص الهوية</a>)</li>'
         . '<li>إصدار السكربت: <strong>v' . e(APP_VERSION) . '</strong> (<a href="?p=updates">فحص التحديثات</a>)</li>'
         . '<li>الترخيص: ' . (license_valid() ? '<strong>سارٍ ✔</strong>' : '<strong>غير مفعّل ✘</strong>') . '</li>'
         . '<li>فحص الفيروسات والمرفقات: <strong>' . e($sc['mode']) . '</strong> · تنقيح الخصوصية (PII): <strong>' . (pii_redact_enabled($tid) ? 'مفعّل ✔' : 'معطّل') . '</strong></li>'

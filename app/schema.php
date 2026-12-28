@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : schema.php
  *  Description : قاعدة البيانات والترقيات وتعدد الشركات والفحص والخصوصية
- *  Version     : 3.0.5
+ *  Version     : 3.0.6
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -51,7 +51,6 @@ function migrate(): void
         }
     };
 
-    // ترقيات الجداول القديمة
     if (!$has('users', 'verified')) {
         db()->exec('ALTER TABLE users ADD COLUMN verified INT NOT NULL DEFAULT 0');
         db()->exec("UPDATE users SET verified = 1 WHERE role <> 'customer'");
@@ -86,13 +85,11 @@ function migrate(): void
     if (!$has('attachments', 'scan_detail')) db()->exec("ALTER TABLE attachments ADD COLUMN scan_detail VARCHAR(255) NOT NULL DEFAULT ''");
     if (!$has('attachments', 'extracted_text')) db()->exec('ALTER TABLE attachments ADD COLUMN extracted_text TEXT');
 
-    // ضمان وجود الشركة الافتراضية رقم 1
     if (!row('SELECT id FROM tenants WHERE id = 1')) {
         $defName = (string)(config('app_name') ?: 'مركز الدعم | سَنَد');
         q("INSERT INTO tenants (id, slug, name, domain, active, created_at) VALUES (1,'default',?,'',1,?)", [$defName, now()]);
     }
 
-    // ترقية أول مدير موجود إلى مدير أعلى (Super Admin) إن لم يكن معيناً
     if (!row('SELECT id FROM users WHERE is_super = 1')) {
         $firstAdmin = row("SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1");
         if ($firstAdmin) {
@@ -121,4 +118,5 @@ function migrate(): void
             /* موجود */
         }
     }
+    set_setting('db_schema_ver', APP_VERSION);
 }

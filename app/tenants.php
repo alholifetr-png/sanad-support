@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : tenants.php
  *  Description : إدارة تعدد الشركات والمستأجرين (Multi-Tenancy) وعزل البيانات
- *  Version     : 3.0.5
+ *  Version     : 3.0.6
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
