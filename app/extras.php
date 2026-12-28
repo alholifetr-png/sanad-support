@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : extras.php
  *  Description : الأقسام، الردود الجاهزة، Telegram، فحص الفيروسات، والخصوصية
- *  Version     : 3.0.6
+ *  Version     : 3.0.7
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -77,13 +77,22 @@ function setup_page(bool $post): void
             set_tsetting('tg_chat', input('chat', 40), $tid);
             telegram_notify('تم ربط تنبيهات ' . brand_name($tid), $tid);
         } elseif ($do === 'vision') {
+            require_super();
             set_setting('ai_vision', empty($_POST['vision']) ? '0' : '1');
         } elseif ($do === 'scanner') {
             $mode = input('scan_mode', 20);
             if (!in_array($mode, ['builtin', 'clamav', 'virustotal', 'clamav_vt', 'off'], true)) $mode = 'builtin';
             set_tsetting('scan_mode', $mode, $tid);
-            set_tsetting('scan_clamav_socket', input('clamav_socket', 150), $tid);
-            set_tsetting('scan_clamav_bin', input('clamav_bin', 150), $tid);
+            // مسار البرنامج وعنوان المقبس يمسّان الخادم نفسه: للمدير الأعلى فقط
+            if (is_super_admin()) {
+                $bin = input('clamav_bin', 150);
+                if ($bin !== '' && !preg_match('#^/(?:[\w.-]+/)*clam(?:d)?scan$#', $bin)) {
+                    flash('مسار ClamAV يجب أن يكون المسار الكامل لـ clamscan أو clamdscan.', 'error');
+                    redirect('?p=setup');
+                }
+                set_tsetting('scan_clamav_socket', input('clamav_socket', 150), $tid);
+                set_tsetting('scan_clamav_bin', $bin, $tid);
+            }
             if ($vt = input('vt_key', 200)) set_tsetting('scan_vt_key', encrypt($vt), $tid);
             set_tsetting('scan_fail_closed', empty($_POST['fail_closed']) ? '0' : '1', $tid);
         } elseif ($do === 'privacy') {
@@ -125,9 +134,9 @@ function setup_page(bool $post): void
             '?p=setup',
             '<input type="hidden" name="do" value="scanner">'
             . '<label><span>محرك فحص المرفقات</span><select name="scan_mode">' . options($scanModes, $sc['mode']) . '</select></label>'
-            . '<div class="row-3">'
+            . (!is_super_admin() ? '<div class="row-3">' : '<div class="row-3">'
             . field('مقبس ClamAV (Socket أو IP:Port)', 'clamav_socket', 'text', $sc['clamav_socket'], false, '/var/run/clamav/clamd.ctl')
-            . field('أو مسار أداة clamscan', 'clamav_bin', 'text', $sc['clamav_bin'], false, '/usr/bin/clamscan')
+            . field('أو مسار أداة clamscan', 'clamav_bin', 'text', $sc['clamav_bin'], false, '/usr/bin/clamscan'))
             . field('مفتاح VirusTotal API' . ($sc['vt_key'] !== '' ? ' (محفوظ ✓)' : ''), 'vt_key', 'password', '', false)
             . '</div>'
             . '<label class="inline"><input type="checkbox" name="fail_closed" value="1"' . ($sc['fail_closed'] ? ' checked' : '') . '> رفض رفع الملف إذا تعذر الاتصال بمحرك الفحص الخارجي (Fail-Closed)</label>',
@@ -149,7 +158,7 @@ function setup_page(bool $post): void
     render(
         'الأقسام والأدوات والأمان',
         $brandTip
-        . form('?p=setup', '<input type="hidden" name="do" value="vision"><label class="inline"><input type="checkbox" name="vision" value="1"' . (setting('ai_vision') === '1' ? ' checked' : '') . '> قراءة لقطات العميل بالذكاء (تُرسل الصور لمزود النموذج، ويلزم نموذج يدعم الصور)</label>', 'حفظ')
+        . (!is_super_admin() ? '' : form('?p=setup', '<input type="hidden" name="do" value="vision"><label class="inline"><input type="checkbox" name="vision" value="1"' . (setting('ai_vision') === '1' ? ' checked' : '') . '> قراءة لقطات العميل بالذكاء (تُرسل الصور لمزود النموذج، ويلزم نموذج يدعم الصور)</label>', 'حفظ'))
         . $scannerForm
         . $privacyForm
         . '<h2>أقسام التذاكر</h2>' . form('?p=setup', '<input type="hidden" name="do" value="cat">' . field('اسم القسم', 'name'), 'إضافة قسم') . table(['القسم', ''], $cats, 'لم تُضف أقسام بعد.')

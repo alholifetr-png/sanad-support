@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : privacy.php
  *  Description : الخصوصية، تنقيح البيانات الشخصية (PII Redaction)، والاحتفاظ
- *  Version     : 3.0.6
+ *  Version     : 3.0.7
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -81,6 +81,26 @@ function ticket_ai_opted_out(array $t): bool
 {
     if (!empty($t['ai_opt_out'])) return true;
     return user_ai_opted_out((int)$t['user_id']);
+}
+
+function ticket_id_ai_blocked(int $id): bool
+{
+    $t = row('SELECT user_id, ai_opt_out FROM tickets WHERE id = ?', [$id]);
+    return $t !== null && ticket_ai_opted_out($t);
+}
+
+/** يحجب عناوين التذاكر المرفوضة من المعالجة الآلية وينقّح البقية قبل إرسالها للمزود */
+function ai_safe_subjects(array $list, int $tid): array
+{
+    foreach ($list as &$r) {
+        $r['subject'] = ticket_id_ai_blocked((int)$r['id']) ? '[محجوب بطلب العميل]' : pii_redact((string)$r['subject'], $tid);
+    }
+    return $list;
+}
+
+function ai_require_consent(array $t): void
+{
+    if (ticket_ai_opted_out($t)) throw new RuntimeException('ticket opted out of AI processing');
 }
 
 function privacy_policy_text(?int $tid = null): string

@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : views.php
  *  Description : القوالب والعناصر المرئية وتخطيط اللوحة والواجهة
- *  Version     : 3.0.6
+ *  Version     : 3.0.7
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -38,11 +38,11 @@ function render(string $title, string $body, string $subtitle = ''): void
             + [
                 'tickets' => 'التذاكر والردود',
                 'help'    => 'مركز المساعدة',
-                'model'   => 'نموذج المساعد',
                 'privacy' => 'سياسة الخصوصية',
             ];
         if ($u['role'] === 'admin') {
             $links += [
+                'model'    => 'نموذج المساعد',
                 'kb'       => 'قاعدة المعرفة',
                 'actions'  => 'إجراءات المساعد',
                 'setup'    => 'الأقسام والأمان',
@@ -59,9 +59,11 @@ function render(string $title, string $body, string $subtitle = ''): void
             ];
             if (is_super_admin($u)) {
                 $links = ['tenants' => 'الشركات (Multi-Tenant)'] + $links;
+            } else {
+                unset($links['updates'], $links['license']);
             }
         } elseif ($u['role'] === 'agent') {
-            $links += ['kb' => 'قاعدة المعرفة'];
+            $links += ['model' => 'نموذج المساعد', 'kb' => 'قاعدة المعرفة'];
         }
         $links += ['account' => 'حسابي'];
 

@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : api.php
  *  Description : واجهة REST API مع عزل الشركات وفحص المرفقات والخصوصية
- *  Version     : 3.0.6
+ *  Version     : 3.0.7
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -89,13 +89,13 @@ $key    = null;
 $tid    = 1;
 
 if (str_starts_with($token, 'sk_')) {
-    $key = row('SELECT id, tenant_id FROM api_keys WHERE hash = ? AND active = 1', [hash('sha256', $token)]);
+    $key = row('SELECT id, tenant_id FROM api_keys WHERE hash = ? AND active = 1 AND tenant_id NOT IN (SELECT id FROM tenants WHERE active = 0)', [hash('sha256', $token)]);
     if ($key) {
         $server = true;
         $tid    = max(1, (int)($key['tenant_id'] ?? 1));
     }
 } elseif ($p = read_signed($token, session_key())) {
-    $me = row("SELECT * FROM users WHERE id = ? AND active = 1 AND role = 'customer'", [(int)$p['u']]);
+    $me = row("SELECT * FROM users WHERE id = ? AND active = 1 AND role = 'customer' AND tenant_id NOT IN (SELECT id FROM tenants WHERE active = 0)", [(int)$p['u']]);
     if ($me && !hash_equals(fingerprint($me), (string)($p['h'] ?? ''))) $me = null;
     if ($me) {
         $tid = max(1, (int)($me['tenant_id'] ?? 1));

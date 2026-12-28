@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : mail.php
  *  Description : محرك البريد الإلكتروني، القوالب الاحترافية HTML، والإشعارات
- *  Version     : 3.0.6
+ *  Version     : 3.0.7
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -22,6 +22,8 @@ function mail_config(?int $tid = null): array
         $m['driver']     = tsetting('mail_driver', $id);
         $m['from']       = tsetting('mail_from', $id) ?: $m['from'];
         $m['host']       = tsetting('mail_host', $id);
+        // شركة فرعية لا ترث كلمة مرور الخادم العامة (وإلا أُرسلت إلى خادم تختاره هي)
+        if ($id > 1) $m['password'] = '';
         $m['port']       = (int)(tsetting('mail_port', $id) ?: 587);
         $m['encryption'] = tsetting('mail_encryption', $id) ?: 'starttls';
         $m['username']   = tsetting('mail_username', $id);

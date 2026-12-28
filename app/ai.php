@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : ai.php
  *  Description : قائد الدعم الذكي — قراءة المرفقات، البحث الهجين، والخصوصية
- *  Version     : 3.0.6
+ *  Version     : 3.0.7
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -80,7 +80,6 @@ function ar_normalize(string $s): string
     return strtr($s, ['أ' => 'ا', 'إ' => 'ا', 'آ' => 'ا', 'ة' => 'ه', 'ى' => 'ي']);
 }
 
-/** مجذّر عربي خفيف لزيادة دقة مطابقة الكلمات واشتقاقاتها */
 function ar_stem_tokens(string $text): array
 {
     $words = preg_split('/[^\p{L}\p{N}]+/u', ar_normalize($text)) ?: [];
@@ -136,7 +135,6 @@ function dense_cosine(array $a, array $b): float
     return ($na > 0 && $nb > 0) ? $dot / (sqrt($na) * sqrt($nb)) : 0.0;
 }
 
-/** تجميع النصوص المستخرجة من المرفقات داخل الرسالة */
 function format_attachment_context(array $msgFiles, int $tid): string
 {
     if (!$msgFiles) return '';
@@ -151,7 +149,6 @@ function format_attachment_context(array $msgFiles, int $tid): string
     return "\n" . implode("\n", $parts);
 }
 
-/** تجميع سياق التذكرة شاملاً محتوى المرفقات مع تنقيح الخصوصية */
 function ticket_context_lines(int $ticketId, bool $includeNotes = false, int $limit = 16, bool $redact = true): array
 {
     $t     = row('SELECT tenant_id FROM tickets WHERE id = ?', [$ticketId]);
@@ -173,10 +170,11 @@ function ticket_context_lines(int $ticketId, bool $includeNotes = false, int $li
 
 function ai_draft(array $t): string
 {
+    ai_require_consent($t);
     $tid   = max(1, (int)($t['tenant_id'] ?? tenant_id()));
     $lines = ticket_context_lines((int)$t['id'], true, 15, true);
     $kb    = search_kb($t['subject'] . ' ' . $t['product'] . ' ' . implode(' ', $lines), true, $tid);
-    if (!rate_limit('ai-daily', (int)config('ai')['daily_calls_limit'], 86400)) throw new RuntimeException('daily limit');
+    if (!rate_limit('ai-daily', ai_limits()['daily'], 86400)) throw new RuntimeException('daily limit');
 
     $extra = trim(tsetting('ai_prompt_extra', $tid) ?: setting('ai_prompt_extra'));
     $res = ai_call([
@@ -201,10 +199,11 @@ function ai_draft(array $t): string
 
 function ai_review_reply(array $t, string $agentDraft, bool $isNote = false): array
 {
+    ai_require_consent($t);
     $tid   = max(1, (int)($t['tenant_id'] ?? tenant_id()));
     $lines = ticket_context_lines((int)$t['id'], true, 16, true);
     $kb    = search_kb($t['subject'] . ' ' . $t['product'] . ' ' . $agentDraft . ' ' . implode(' ', $lines), true, $tid);
-    if (!rate_limit('ai-daily', (int)config('ai')['daily_calls_limit'], 86400)) throw new RuntimeException('daily limit');
+    if (!rate_limit('ai-daily', ai_limits()['daily'], 86400)) throw new RuntimeException('daily limit');
 
     $kindText = $isNote ? 'ملاحظة داخلية للفريق' : 'رد موجّه للعميل';
     $system   = 'أنت قائد منظومة الدعم الفني ومراقب الجودة الأول في «' . brand_name($tid) . '».'
@@ -266,7 +265,7 @@ function ai_gate_mode(): string
 function ai_gate(array $t, array $u, string $body, bool $force): bool
 {
     $mode = ai_gate_mode();
-    if ($mode === 'off') return true;
+    if ($mode === 'off' || ticket_ai_opted_out($t)) return true;
     $id   = (int)$t['id'];
     $last = (int)row("SELECT MAX(id) n FROM messages WHERE ticket_id = ? AND kind = 'customer'", [$id])['n'];
     $hash = hash('sha256', $last . '|' . trim(str_replace("\r\n", "\n", $body)));
@@ -298,10 +297,11 @@ function ai_gate(array $t, array $u, string $body, bool $force): bool
 
 function ai_lead_plan(array $t): string
 {
+    ai_require_consent($t);
     $tid   = max(1, (int)($t['tenant_id'] ?? tenant_id()));
     $lines = ticket_context_lines((int)$t['id'], true, 20, true);
     $kb    = search_kb($t['subject'] . ' ' . $t['product'] . ' ' . implode(' ', $lines), true, $tid);
-    if (!rate_limit('ai-daily', (int)config('ai')['daily_calls_limit'], 86400)) throw new RuntimeException('daily limit');
+    if (!rate_limit('ai-daily', ai_limits()['daily'], 86400)) throw new RuntimeException('daily limit');
 
     $res = ai_call([
         'model'      => ai_choice(null),
@@ -325,6 +325,7 @@ function ai_lead_plan(array $t): string
 
 function ai_article(array $t): string
 {
+    ai_require_consent($t);
     $tid   = max(1, (int)($t['tenant_id'] ?? tenant_id()));
     $lines = array_map(fn($m) => $m['kind'] . ': ' . pii_redact(mb_substr($m['body'], 0, 1500), $tid),
         rows('SELECT kind, body FROM messages WHERE ticket_id = ? ORDER BY id LIMIT 30', [$t['id']]));
@@ -352,21 +353,21 @@ function attach_images(array $msgs, int $ticketId): array
     return $msgs;
 }
 
-/** تحديث متجه المقال في قاعدة المعرفة */
-function kb_index_article(int $articleId, string $title, string $body): void
+function kb_index_article(int $articleId, string $title, string $body, ?string &$error = null): bool
 {
     $model = ai_embed_model();
-    if ($model === '') return;
-    $vec = ai_embed($title . "\n\n" . mb_substr($body, 0, 4000), $model);
+    if ($model === '') {
+        $error = 'نموذج Embeddings أو مفتاح API غير مضبوط.';
+        return false;
+    }
+    $vec = ai_embed($title . "\n\n" . mb_substr($body, 0, 4000), $model, $error);
     if ($vec !== null) {
         q('UPDATE articles SET embedding = ?, embed_model = ? WHERE id = ?', [json_encode($vec), $model, $articleId]);
+        return true;
     }
+    return false;
 }
 
-/**
- * البحث الهجين في قاعدة المعرفة:
- * يجمع بين BM25 + مجذر عربي خفيف + N-gram + التطابق الدلالي بالمتجهات (Vector Cosine)
- */
 function search_kb(string $query, bool $staff = false, ?int $tid = null): array
 {
     $tenantId = $tid ?? tenant_id();
@@ -384,13 +385,12 @@ function search_kb(string $query, bool $staff = false, ?int $tid = null): array
     if ($embedModel !== '') {
         foreach ($arts as $a) {
             if (!empty($a['embedding']) && ($a['embed_model'] ?? '') === $embedModel) {
-                $qVec = ai_embed($query, $embedModel);
+                $qVec = ai_embed(pii_redact($query, $tenantId), $embedModel);
                 break;
             }
         }
     }
 
-    // حساب تردد الوثائق (IDF) لخوارزمية BM25
     $docTokens = [];
     $df        = [];
     $totalLen  = 0;
@@ -477,7 +477,6 @@ function ai_tools(bool $guest = false, ?int $tid = null): array
     return $tools;
 }
 
-/** فحص SSRF شامل لعناوين IPv4 و IPv6 الخاصة والمحجوزة */
 function is_public_ip(string $ip): bool
 {
     if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
@@ -485,6 +484,9 @@ function is_public_ip(string $ip): bool
     }
     if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
         if ((ip2long($ip) & 0xFFC00000) === ip2long('100.64.0.0')) return false;
+        if ((ip2long($ip) & 0xF0000000) === ip2long('224.0.0.0')) return false; // multicast
+    } elseif (preg_match('/^(?:\x00\x64\xff\x9b|\x20\x02)/', (string)inet_pton($ip)) || (inet_pton($ip)[0] ?? '') === "\xff") {
+        return false; // NAT64 و 6to4 قد تخفي عنواناً داخلياً، و multicast
     } elseif (stripos($ip, '::ffff:') === 0) {
         $mapped = substr($ip, 7);
         if (filter_var($mapped, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && !is_public_ip($mapped)) return false;
@@ -677,7 +679,6 @@ function ai_run(int $ticketId): void
     $customer = row('SELECT * FROM users WHERE id = ?', [$t['user_id']]);
     if (!$customer) return;
 
-    // احترام خيار الخصوصية بعدم إرسال التذكرة لمزود الذكاء الاصطناعي
     if (ticket_ai_opted_out($t)) {
         q("UPDATE tickets SET status = 'escalated', updated_at = ? WHERE id = ?", [now(), $ticketId]);
         add_message($ticketId, null, 'note', 'خيار الخصوصية: اختار العميل عدم معالجة تذكرته عبر مزود الذكاء الاصطناعي — محالة للفريق البشري مباشرة.');
@@ -687,6 +688,7 @@ function ai_run(int $ticketId): void
     }
 
     $ai    = config('ai');
+    $lim   = ai_limits();
     $count = (int)row("SELECT COUNT(*) n FROM messages WHERE ticket_id = ? AND kind = 'ai'", [$ticketId])['n'];
     if ($count >= $ai['max_replies_per_ticket']) {
         escalate($t, 'بلغ الحد الأقصى للردود دون حل', $t['subject']);
@@ -713,14 +715,14 @@ function ai_run(int $ticketId): void
     $msgs = attach_images($msgs, $ticketId);
 
     try {
-        $model = ai_choice($customer['ai_model'] ?? null);
+        $model = ai_choice(null); // لا اختيار للعملاء
         if (!ai_candidates($model)) throw new RuntimeException('no api key');
         $ran = [];
         for ($step = 0; $step < 6; $step++) {
             q('UPDATE tickets SET ai_lock = ? WHERE id = ?', [time() + 300, $ticketId]);
-            if (!rate_limit('ai-user:' . $t['user_id'], (int)$ai['per_user_daily_limit'], 86400)) throw new RuntimeException('user daily limit');
-            if ($customer['is_guest'] && !rate_limit('ai-guests', max(1, intdiv((int)$ai['daily_calls_limit'], 5)), 86400)) throw new RuntimeException('guest daily limit');
-            if (!rate_limit('ai-daily', (int)$ai['daily_calls_limit'], 86400)) throw new RuntimeException('daily limit');
+            if ($step === 0 && !rate_limit('ai-user:' . $t['user_id'], $lim['user'], 86400)) throw new RuntimeException('user daily limit');
+            if ($customer['is_guest'] && !rate_limit('ai-guests', max(1, intdiv($lim['daily'], 5)), 86400)) throw new RuntimeException('guest daily limit');
+            if (!rate_limit('ai-daily', $lim['daily'], 86400)) throw new RuntimeException('daily limit');
 
             $res = ai_call([
                 'model'      => $model,
@@ -747,7 +749,7 @@ function ai_run(int $ticketId): void
                 } elseif ($b->name === 'search_knowledge') {
                     $out = json_encode(search_kb($str('query'), false, $tid), JSON_UNESCAPED_UNICODE) ?: '[]';
                 } elseif ($b->name === 'my_tickets') {
-                    $out = json_encode(rows('SELECT id, subject, status, created_at FROM tickets WHERE tenant_id = ? AND user_id = ? ORDER BY id DESC LIMIT 10', [$tid, $t['user_id']]), JSON_UNESCAPED_UNICODE);
+                    $out = json_encode(rows('SELECT id, subject, status, created_at FROM tickets WHERE tenant_id = ? AND user_id = ? AND ai_opt_out = 0 ORDER BY id DESC LIMIT 10', [$tid, $t['user_id']]), JSON_UNESCAPED_UNICODE);
                 } elseif ($b->name === 'resolve_ticket') {
                     q("UPDATE tickets SET status = 'resolved' WHERE id = ? AND status IN ('open','resolved')", [$ticketId]);
                     $out = 'تم';

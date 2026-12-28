@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : service.php
  *  Description : خدمات التذاكر مع عزل الشركات والخصوصية
- *  Version     : 3.0.6
+ *  Version     : 3.0.7
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -105,6 +105,7 @@ function delete_customer(int $userId): bool
     if (!row("SELECT id FROM users WHERE id = ? AND tenant_id = ? AND role = 'customer'", [$userId, $tid])) return false;
     foreach (rows('SELECT id FROM tickets WHERE user_id = ? AND tenant_id = ?', [$userId, $tid]) as $t) delete_ticket((int)$t['id']);
     q('DELETE FROM tokens WHERE user_id = ?', [$userId]);
+    q('DELETE FROM settings WHERE name = ?', ["chat_$userId"]); // محادثة المساعد العائم
     q('DELETE FROM users WHERE id = ?', [$userId]);
     return true;
 }

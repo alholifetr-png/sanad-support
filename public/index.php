@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : index.php
  *  Description : الموجه الرئيسي ولوحة التحكم وبوابة العملاء ومركز المساعدة
- *  Version     : 3.0.6
+ *  Version     : 3.0.7
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -65,7 +65,7 @@ $tid = tenant_id();
 $open = ['login', 'logout', 'register', 'verify', 'forgot', 'reset', 'account', 'license', 'privacy'];
 if (!in_array($page, $open, true) && !license_valid()) {
     $u = require_role();
-    if ($u['role'] === 'admin') redirect('?p=license');
+    if (is_super_admin($u)) redirect('?p=license');
     abort(503, 'الخدمة غير متاحة حالياً. راجع إدارة الموقع.');
 }
 
@@ -257,6 +257,8 @@ case 'help':
         require_role();
     }
     $qHelp = input('q', 100, $_GET);
+    // البحث قد يستدعي مزود المتجهات: حدّ للزوار منعاً لاستنزاف الرصيد
+    if ($qHelp !== '' && !$viewer && !rate_limit('help-search:' . client_ip(), 30, 600)) abort(429, 'محاولات بحث كثيرة. انتظر قليلاً.');
     if ($id > 0) {
         $art = row('SELECT * FROM articles WHERE id = ? AND tenant_id = ? AND published = 1 AND staff_only = 0', [$id, $tid]);
         if (!$art) abort(404, 'المقال غير موجود.');
@@ -499,6 +501,10 @@ case 'ticket':
 
     if ($post) {
         $do = input('do', 20);
+        if ($staff && in_array($do, ['draft', 'lead_plan', 'review_reply', 'article'], true) && ticket_ai_opted_out($t)) {
+            flash('العميل رفض معالجة هذه التذكرة بالذكاء الاصطناعي.', 'error');
+            redirect("?p=ticket&id=$id");
+        }
         if (in_array($do, ['delete_ticket', 'delete_customer'], true)) {
             if ($u['role'] !== 'admin') abort(403, 'الحذف للمدير فقط.');
             if (input('sure', 1) !== '1') redirect("?p=ticket&id=$id");
@@ -706,7 +712,7 @@ case 'ticket':
         if ($staff && ($list = array_column(rows('SELECT id, title FROM canned WHERE tenant_id = ? ORDER BY title', [$tid]), 'title', 'id'))) {
             $html .= form("?p=ticket&id=$id", '<input type="hidden" name="do" value="canned"><label><span>رد جاهز</span><select name="canned">' . options($list, 0) . '</select></label>', 'إدراج في الرد', 'compact-form');
         }
-        if ($staff) {
+        if ($staff && !ticket_ai_opted_out($t)) {
             $html .= '<div class="card ai-lead-bar">'
                 . '<div class="ai-lead-title"><strong>قيادة الدعم الذكية</strong><small class="muted">اطلب خطة إصلاح، أو مسودة جاهزة، أو راجع ردك قبل الإرسال</small></div>'
                 . '<div class="inline-actions">'
@@ -744,7 +750,7 @@ case 'ticket':
                 . '<label class="inline"><input type="checkbox" name="note" value="1"' . ($noteChk ? ' checked' : '') . '> ملاحظة داخلية (لا يراها العميل)</label>'
                 . '<div class="form-actions">'
                 . '<button type="submit" name="do" value="reply">إرسال الرد</button>'
-                . '<button type="submit" name="do" value="review_reply" class="btn-outline">🔍 مراجعة الرد بالذكاء (قائد الفريق)</button>'
+                . (ticket_ai_opted_out($t) ? '' : '<button type="submit" name="do" value="review_reply" class="btn-outline">🔍 مراجعة الرد بالذكاء (قائد الفريق)</button>')
                 . (!empty($_SESSION['ai_review'][$id]['held']) && (ai_gate_mode() === 'advise' || $u['role'] === 'admin')
                     ? '<button type="submit" name="do" value="force_reply" class="btn-outline">إرسال رغم الملاحظات</button>' : '')
                 . '</div>',
@@ -784,7 +790,7 @@ case 'ticket':
         $html .= form("?p=ticket&id=$id", '<input type="hidden" name="do" value="close"><p class="muted">إذا انتهت حاجتك يمكنك إغلاق التذكرة.</p>', 'إغلاق التذكرة', 'compact-form');
     }
 
-    if ($staff && in_array($t['status'], ['resolved', 'closed'], true)) {
+    if ($staff && in_array($t['status'], ['resolved', 'closed'], true) && !ticket_ai_opted_out($t)) {
         $html .= form("?p=ticket&id=$id", '<input type="hidden" name="do" value="article">', 'حوّل الحل إلى مقال', 'compact-form');
     }
     if (!$staff && !$t['rating'] && in_array($t['status'], ['resolved', 'closed'], true)) {
@@ -816,15 +822,21 @@ case 'assistant':
         break;
     }
     ignore_user_abort(true);
-    $history = chat_add((int)$u['id'], 'user', $msg);
+    $history = chat_load((int)$u['id']);
+    $history[] = ['role' => 'user', 'content' => $msg];
+    $history = array_slice($history, -16);
     session_write_close();
     try {
         $reply = assistant_reply($u, $history);
     } catch (Throwable $ex) {
         error_log('assistant: ' . $ex->getMessage());
-        echo json_encode(['error' => 'المساعد غير متاح حالياً. افتح تذكرة وسنرد عليك.'], JSON_UNESCAPED_UNICODE);
+        $errMsg = $u['role'] !== 'customer'
+            ? 'تعذر إكمال رد المساعد: ' . mb_substr($ex->getMessage(), 0, 220)
+            : 'المساعد غير متاح حالياً. افتح تذكرة وسنرد عليك.';
+        echo json_encode(['error' => $errMsg], JSON_UNESCAPED_UNICODE);
         break;
     }
+    chat_add((int)$u['id'], 'user', $msg);
     chat_add((int)$u['id'], 'assistant', $reply);
     echo json_encode(['reply' => $reply], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     break;
@@ -913,7 +925,7 @@ case 'dashboard':
     $sc = scanner_config($tid);
     $health = '<div class="card"><h3>حالة النظام والهوية والأمان</h3><ul class="health-list">'
         . '<li>الشركة / المركز المفعّل: <strong>' . e(brand_name($tid)) . '</strong> (#' . $tid . ') (<a href="?p=branding">تخصيص الهوية</a>)</li>'
-        . '<li>إصدار السكربت: <strong>v' . e(APP_VERSION) . '</strong> (<a href="?p=updates">فحص التحديثات</a>)</li>'
+        . '<li>إصدار السكربت: <strong>v' . e(APP_VERSION) . '</strong> ' . (is_super_admin() ? '(<a href="?p=updates">فحص التحديثات</a>)' : '') . '</li>'
         . '<li>الترخيص: ' . (license_valid() ? '<strong>سارٍ ✔</strong>' : '<strong>غير مفعّل ✘</strong>') . '</li>'
         . '<li>فحص الفيروسات والمرفقات: <strong>' . e($sc['mode']) . '</strong> · تنقيح الخصوصية (PII): <strong>' . (pii_redact_enabled($tid) ? 'مفعّل ✔' : 'معطّل') . '</strong></li>'
         . '<li>البحث في المعرفة: <strong>' . (ai_embed_model() !== '' ? 'هجين دلالي + BM25 (' . e(ai_embed_model()) . ')' : 'محلي ذكي (BM25 + جذور عربية + N-gram)') . '</strong></li>'
@@ -927,22 +939,19 @@ case 'dashboard':
 
 case 'ai':
     require_role('admin');
-    if ($post) {
-        $do = input('do', 20);
-        if ($do === 'reindex') {
-            $em = ai_embed_model();
-            if ($em === '') {
-                flash('اختر نموذج Embeddings مع مفتاح API صالح أولاً.', 'error');
-            } else {
-                $cnt = 0;
-                foreach (rows('SELECT id, title, body FROM articles WHERE tenant_id = ? AND published = 1', [$tid]) as $a) {
-                    kb_index_article((int)$a['id'], $a['title'], $a['body']);
-                    $cnt++;
-                }
-                flash("تمت فهرسة $cnt مقالاً دلالياً بنجاح.");
-            }
+    if (!is_super_admin()) {
+        // مدير الشركة يعدّل إرشادات شركته فقط؛ المفاتيح والنماذج والحدود عامة للمنصة
+        if ($post) {
+            set_tsetting('ai_prompt_extra', input('prompt_extra', 2000), $tid);
+            audit('ai.settings', 'prompt');
+            flash('تم حفظ الإرشادات.');
             redirect('?p=ai');
         }
+        render('نماذج الذكاء الاصطناعي', form('?p=ai', field('إرشادات إضافية لقائد الدعم الذكي لهذه الشركة', 'prompt_extra', 'textarea', tsetting('ai_prompt_extra', $tid), false)));
+        break;
+    }
+    if ($post) {
+        $do = input('do', 20);
         $fetchErrors = [];
         foreach (PROVIDERS as $k => $v) {
             if ($key = input("key_$k", 300)) set_setting("key_$k", encrypt($key));
@@ -952,6 +961,42 @@ case 'ai':
                 if ($list) set_setting("list_$k", json_encode($list));
                 elseif ($err) $fetchErrors[] = $v[0] . ': ' . $err;
             }
+        }
+        if ($do === 'reindex') {
+            $emb = input('embed_model', 100);
+            if (isset(EMBED_MODELS[$emb])) set_setting('ai_embed_model', $emb);
+            $curEmb = setting('ai_embed_model');
+            if ($curEmb === '') {
+                flash('البحث يعمل حالياً بالوضع المحلي الذكي (BM25 + جذور عربية + N-gram) ولا يحتاج فهرسة متجهات أو مفتاح API إضافي.');
+                redirect('?p=ai');
+            }
+            [$ep] = explode(':', $curEmb, 2);
+            if (ai_key($ep) === '') {
+                $pLabel = PROVIDERS[$ep][0] ?? $ep;
+                flash("اخترت نموذج Embeddings من {$pLabel}، لكن مفتاح API الخاص به غير محفوظ. أدخل مفتاح {$pLabel} أولاً أو اختر «محلي ذكي».", 'error');
+                redirect('?p=ai');
+            }
+            $okCnt   = 0;
+            $failCnt = 0;
+            $lastErr = '';
+            foreach (rows('SELECT id, title, body FROM articles WHERE tenant_id = ? AND published = 1', [$tid]) as $a) {
+                $err = null;
+                if (kb_index_article((int)$a['id'], $a['title'], $a['body'], $err)) {
+                    $okCnt++;
+                } else {
+                    $failCnt++;
+                    if ($err) $lastErr = $err;
+                }
+            }
+            if ($failCnt > 0 && $okCnt === 0) {
+                flash('تعذر توليد المتجهات من المزود: ' . ($lastErr ?: 'تحقق من صحة مفتاح API أو رصيد الحساب.'), 'error');
+            } elseif ($failCnt > 0) {
+                flash("تمت فهرسة $okCnt مقالاً، وتعذر فهرسة $failCnt مقالاً ($lastErr).", 'error');
+            } else {
+                flash("تمت فهرسة $okCnt مقالاً دلالياً بنجاح ✔");
+            }
+            audit('ai.reindex', "ok=$okCnt fail=$failCnt");
+            redirect('?p=ai');
         }
         if ($do === 'save') {
             $on = array_values(array_filter((array)($_POST['models'] ?? []), 'is_string'));
@@ -1050,9 +1095,26 @@ case 'mail':
             redirect('?p=mail');
         }
 
+        $host = strtolower(input('host', 190));
+        if (!is_super_admin()) {
+            if ($host !== '' && $driver === 'smtp') {
+                $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : (gethostbynamel($host) ?: []);
+                if (!$ips || array_filter($ips, fn($ip) => !is_public_ip($ip)) || !in_array($port, [25, 465, 587, 2525], true)) {
+                    flash('خادم SMTP يجب أن يكون عنواناً عاماً على منفذ بريد معروف.', 'error');
+                    redirect('?p=mail');
+                }
+            }
+            // لا تُنقل كلمة مرور محفوظة إلى خادم جديد
+            $cur = mail_config($tid);
+            if ($driver === 'smtp' && $cur['password'] !== '' && $host !== strtolower((string)$cur['host']) && input('smtp_password', 300) === '') {
+                flash('عند تغيير خادم SMTP أدخل كلمة مروره من جديد.', 'error');
+                redirect('?p=mail');
+            }
+        }
+
         set_tsetting('mail_driver', $driver, $tid);
         set_tsetting('mail_from', $from, $tid);
-        set_tsetting('mail_host', input('host', 190), $tid);
+        set_tsetting('mail_host', $host, $tid);
         set_tsetting('mail_port', (string)$port, $tid);
         set_tsetting('mail_encryption', $enc, $tid);
         set_tsetting('mail_username', input('username', 190), $tid);
@@ -1126,7 +1188,7 @@ case 'mail':
     break;
 
 case 'updates':
-    require_role('admin');
+    require_super();
     if ($post) {
         $do = input('do', 20);
         try {
@@ -1269,7 +1331,7 @@ case 'updates':
     break;
 
 case 'backup_dl':
-    require_role('admin');
+    require_super();
     try {
         $path = safe_backup_path(input('file', 120, $_GET));
     } catch (Throwable) {
@@ -1283,9 +1345,12 @@ case 'backup_dl':
     exit;
 
 case 'model':
-    $me = require_role();
+    // اختيار النموذج للفريق فقط؛ العملاء يستخدمون النموذج الافتراضي الذي تحدده الإدارة
+    $me = require_role('admin', 'agent');
     if ($post) {
-        q('UPDATE users SET ai_model = ? WHERE id = ?', [input('model', 150), $me['id']]);
+        $wanted = input('model', 150);
+        if (!in_array($wanted, ai_enabled(), true)) abort(400, 'نموذج غير مفعّل.');
+        q('UPDATE users SET ai_model = ? WHERE id = ?', [$wanted, $me['id']]);
         flash('تم حفظ النموذج المفضّل.');
         redirect('?p=model');
     }
@@ -1298,7 +1363,7 @@ case 'model':
     break;
 
 case 'license':
-    require_role('admin');
+    require_super();
     if ($post) {
         if (!rate_limit('license', 10, 900)) abort(429, 'محاولات كثيرة. حاول لاحقاً.');
         $do  = input('do', 10);
@@ -1543,7 +1608,7 @@ case 'users':
             }
         } elseif (input('do', 10) === 'toggle') {
             if ($id !== (int)$me['id']) {
-                q('UPDATE users SET active = 1 - active WHERE id = ? AND tenant_id = ?', [$id, $tid]);
+                q('UPDATE users SET active = 1 - active WHERE id = ? AND tenant_id = ?' . (is_super_admin($me) ? '' : ' AND is_super = 0'), [$id, $tid]);
                 audit('user.toggle', (string)$id);
             }
         } else {
@@ -1598,6 +1663,7 @@ case 'user':
     $me = require_role('admin');
     $x  = row('SELECT * FROM users WHERE id = ? AND tenant_id = ? AND is_guest = 0', [$id, $tid]);
     if (!$x) abort(404, 'المستخدم غير موجود.');
+    if (!empty($x['is_super']) && !is_super_admin($me)) abort(403, 'لا يمكن تعديل حساب المدير الأعلى.');
     $self  = (int)$x['id'] === (int)$me['id'];
     $staff = $x['role'] !== 'customer';
     if ($post) {

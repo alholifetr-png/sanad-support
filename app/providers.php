@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : providers.php
  *  Description : مزودو نماذج الذكاء الاصطناعي ومحرك المتجهات (Embeddings)
- *  Version     : 3.0.6
+ *  Version     : 3.0.7
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -24,11 +24,12 @@ const PROVIDERS = [
 ];
 
 const EMBED_MODELS = [
-    ''                                      => 'محلي ذكي (BM25 + جذور عربية + N-gram) — بدون API',
-    'openai:text-embedding-3-small'         => 'OpenAI — text-embedding-3-small (موصى به)',
-    'google:text-embedding-004'             => 'Google Gemini — text-embedding-004',
+    ''                                         => 'محلي ذكي (BM25 + جذور عربية + N-gram) — بدون API',
+    'openai:text-embedding-3-small'            => 'OpenAI — text-embedding-3-small (موصى به)',
+    'google:gemini-embedding-001'              => 'Google Gemini — gemini-embedding-001',
+    'google:gemini-embedding-2'                => 'Google Gemini — gemini-embedding-2',
     'openrouter:openai/text-embedding-3-small' => 'OpenRouter — text-embedding-3-small',
-    'mistral:mistral-embed'                 => 'Mistral — mistral-embed',
+    'mistral:mistral-embed'                    => 'Mistral — mistral-embed',
 ];
 
 function ai_key(string $p): string
@@ -49,6 +50,19 @@ function ai_choice(?string $wanted): string
     if ($wanted && in_array($wanted, $on, true)) return $wanted;
     $def = setting('ai_default');
     return in_array($def, $on, true) ? $def : ($on[0] ?? 'anthropic:' . config('ai')['model']);
+}
+
+function ai_limits(): array
+{
+    $cfg   = config('ai');
+    $daily = setting('ai_daily_limit');
+    $user  = setting('ai_user_limit');
+    $staff = setting('ai_staff_limit');
+    return [
+        'daily' => $daily !== '' ? max(10, (int)$daily) : (int)$cfg['daily_calls_limit'],
+        'user'  => $user !== '' ? max(1, (int)$user) : (int)$cfg['per_user_daily_limit'],
+        'staff' => $staff !== '' ? max(0, (int)$staff) : 500, // 0 = بلا حد خاص بالموظف (يخضع للسقف العام فقط)
+    ];
 }
 
 function ai_embed_model(): string
@@ -97,24 +111,39 @@ function ai_http(string $p, string $url, ?array $payload = null): array
 }
 
 /** توليد متجه دلالي (Embedding Vector) للنصوص */
-function ai_embed(string $text, ?string $embedModel = null): ?array
+function ai_embed(string $text, ?string $embedModel = null, ?string &$error = null): ?array
 {
     $chosen = $embedModel ?? ai_embed_model();
-    if ($chosen === '' || !str_contains($chosen, ':')) return null;
+    if ($chosen === '' || !str_contains($chosen, ':')) {
+        $error = 'لم يتم تحديد نموذج Embeddings.';
+        return null;
+    }
     [$p, $model] = explode(':', $chosen, 2);
-    if (!isset(PROVIDERS[$p]) || $p === 'anthropic' || ai_key($p) === '') return null;
+    if (!isset(PROVIDERS[$p]) || $p === 'anthropic' || ai_key($p) === '') {
+        $error = 'مفتاح API غير مضبوط للمزود: ' . $p;
+        return null;
+    }
 
     $clean = mb_substr(trim($text), 0, 6000);
-    if ($clean === '') return null;
+    if ($clean === '') {
+        $error = 'النص فارغ.';
+        return null;
+    }
 
     $r = ai_http($p, PROVIDERS[$p][1] . '/embeddings', [
         'model' => $model,
         'input' => $clean,
     ]);
-    if (!$r['ok']) return null;
+    if (!$r['ok']) {
+        $error = (string)$r['error'];
+        return null;
+    }
 
     $vec = $r['data']->data[0]->embedding ?? null;
-    if (!is_array($vec) || count($vec) < 8) return null;
+    if (!is_array($vec) || count($vec) < 8) {
+        $error = 'استجابة المتجهات غير صالحة من المزود.';
+        return null;
+    }
     return array_map('floatval', $vec);
 }
 
@@ -179,7 +208,8 @@ function ai_call_one(array $payload): array
         return (array)$r['data'];
     }
 
-    $msgs = [['role' => 'system', 'content' => $payload['system']]];
+    $msgs      = [['role' => 'system', 'content' => $payload['system']]];
+    $toolNames = [];
     foreach ($payload['messages'] as $m) {
         if (is_string($m['content'])) {
             $msgs[] = $m;
@@ -196,12 +226,27 @@ function ai_call_one(array $payload): array
         foreach ($m['content'] as $b) {
             $b = (object)$b;
             if ($b->type === 'tool_result') {
-                $msgs[] = ['role' => 'tool', 'tool_use_id' => $b->tool_use_id, 'content' => (string)$b->content];
+                $toolMsg = [
+                    'role'         => 'tool',
+                    'tool_call_id' => (string)$b->tool_use_id,
+                    'content'      => (string)$b->content,
+                ];
+                if (isset($toolNames[$b->tool_use_id])) {
+                    $toolMsg['name'] = $toolNames[$b->tool_use_id];
+                }
+                $msgs[] = $toolMsg;
             } elseif ($b->type === 'tool_use') {
-                if (($b->raw_from ?? '') === "$p:$model") {
-                    $calls[] = $b->raw;
+                $toolNames[$b->id] = $b->name;
+                if (($b->raw_from ?? '') === "$p:$model" && is_object($b->raw ?? null)) {
+                    $rawCall = clone $b->raw;
+                    if (isset($rawCall->function) && trim((string)($rawCall->function->arguments ?? '')) === '') {
+                        $rawCall->function->arguments = '{}';
+                    }
+                    $calls[] = $rawCall;
                 } else {
-                    $c = ['id' => $b->id, 'type' => 'function', 'function' => ['name' => $b->name, 'arguments' => json_encode($b->input, JSON_UNESCAPED_UNICODE)]];
+                    $argsJson = json_encode($b->input ?? new stdClass(), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+                    if ($argsJson === '[]' || $argsJson === false) $argsJson = '{}';
+                    $c = ['id' => $b->id, 'type' => 'function', 'function' => ['name' => $b->name, 'arguments' => $argsJson]];
                     if ($p === 'google') $c['extra_content'] = ['google' => ['thought_signature' => 'skip_thought_signature_validator']];
                     $calls[] = $c;
                 }
@@ -210,7 +255,7 @@ function ai_call_one(array $payload): array
             }
         }
         if ($calls) {
-            $msgs[] = ['role' => 'assistant', 'content' => $text !== '' ? $text : null, 'tool_calls' => $calls];
+            $msgs[] = ['role' => 'assistant', 'content' => $text !== '' ? $text : '', 'tool_calls' => $calls];
         }
     }
     $tools = array_map(
@@ -232,12 +277,16 @@ function ai_call_one(array $payload): array
 
     $content = [];
     if (!empty($m->content)) $content[] = (object)['type' => 'text', 'text' => $m->content];
-    foreach ($m->tool_calls ?? [] as $c) {
+    foreach ($m->tool_calls ?? [] as $i => $c) {
+        $cid     = !empty($c->id) ? (string)$c->id : ('call_' . bin2hex(random_bytes(6)) . '_' . $i);
+        $rawArgs = (string)($c->function->arguments ?? '{}');
+        $decoded = json_decode($rawArgs ?: '{}');
+        if (!is_object($decoded)) $decoded = new stdClass();
         $content[] = (object)[
             'type'     => 'tool_use',
-            'id'       => $c->id,
-            'name'     => $c->function->name,
-            'input'    => json_decode($c->function->arguments ?: '{}') ?: new stdClass(),
+            'id'       => $cid,
+            'name'     => (string)$c->function->name,
+            'input'    => $decoded,
             'raw'      => $c,
             'raw_from' => "$p:$model",
         ];

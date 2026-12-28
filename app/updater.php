@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : updater.php
  *  Description : التحديث عبر GitHub والنسخ الاحتياطي والاسترجاع
- *  Version     : 3.0.6
+ *  Version     : 3.0.7
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -160,6 +160,8 @@ function github_download(string $url, bool $isAssetApi): string
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_FOLLOWLOCATION => true,
         CURLOPT_MAXREDIRS      => 5,
+        CURLOPT_PROTOCOLS      => CURLPROTO_HTTPS,
+        CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
         CURLOPT_TIMEOUT        => 120,
         CURLOPT_CONNECTTIMEOUT => 15,
         CURLOPT_SSL_VERIFYPEER => true,
@@ -401,6 +403,7 @@ function apply_update_zip(string $zipPath, ?string $sigBytes = null): void
             if ($f->isDir()) continue;
             $rel = str_replace('\\', '/', substr($f->getPathname(), strlen($src) + 1));
             // الحفاظ على الإعدادات والبيانات والمرفقات والنسخ الاحتياطية
+            if ($rel === 'config/assistant.txt' && is_file($root . '/' . $rel)) continue; // شخصية المساعد المخصصة
             if ($rel === 'config/config.php' || str_starts_with($rel, 'storage/') || str_starts_with($rel, '.git/')) {
                 continue;
             }

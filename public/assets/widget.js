@@ -4,7 +4,7 @@
  *  --------------------------------------------------------------------
  *  File        : widget.js
  *  Description : سكربت تضمين الودجت في مواقع العملاء
- *  Version     : 3.0.6
+ *  Version     : 3.0.7
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -25,7 +25,8 @@
 
   var baseOrigin = srcUrl.origin;
   var basePath = srcUrl.pathname.replace(/\/assets\/widget\.js.*$/i, '');
-  var widgetUrl = baseOrigin + basePath + '/widget.php';
+  var tenant = (script.getAttribute('data-tenant') || '').replace(/[^a-z0-9_-]/gi, '');
+  var widgetUrl = baseOrigin + basePath + '/widget.php' + (tenant ? '?t=' + tenant : '');
   var identity = script.getAttribute('data-identity') || '';
   var guestName = script.getAttribute('data-name') || '';
 

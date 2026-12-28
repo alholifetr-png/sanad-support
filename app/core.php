@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : core.php
  *  Description : النواة الأساسية، قاعدة البيانات، الجلسات، والأمان
- *  Version     : 3.0.6
+ *  Version     : 3.0.7
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -221,7 +221,7 @@ function password_problem(string $p): ?string
 function user(): ?array
 {
     if (empty($_SESSION['uid'])) return null;
-    $u = row('SELECT * FROM users WHERE id = ? AND active = 1', [$_SESSION['uid']]);
+    $u = row('SELECT * FROM users WHERE id = ? AND active = 1 AND tenant_id NOT IN (SELECT id FROM tenants WHERE active = 0)', [$_SESSION['uid']]);
     if (!$u || !$u['verified'] || !hash_equals($_SESSION['pw'] ?? '', hash('sha256', $u['password_hash']))) return null;
     return $u;
 }

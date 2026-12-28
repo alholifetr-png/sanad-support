@@ -4,7 +4,7 @@
  *  --------------------------------------------------------------------
  *  File        : widget-app.js
  *  Description : تطبيق المحادثة داخل الودجت
- *  Version     : 3.0.6
+ *  Version     : 3.0.7
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -240,7 +240,7 @@
     // الزائر يستعيد محادثته بعد تحديث الصفحة (صالحة 24 ساعة)
     if (!identity) {
       try {
-        var saved = JSON.parse(localStorage.getItem('sanad-guest') || 'null');
+        var saved = JSON.parse(localStorage.getItem('sanad-guest-' + (document.body.dataset.tenant || '')) || 'null');
         if (saved && saved.exp > Date.now()) {
           token = saved.token;
           loadTickets();
@@ -251,11 +251,11 @@
     api('session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identity: identity || '', name: name || '' })
+      body: JSON.stringify({ identity: identity || '', name: name || '', tenant: document.body.dataset.tenant || '' })
     }).then(function (d) {
       token = d.token;
       if (d.is_guest) {
-        try { localStorage.setItem('sanad-guest', JSON.stringify({ token: token, exp: Date.now() + (d.expires_in - 60) * 1000 })); } catch (e) {}
+        try { localStorage.setItem('sanad-guest-' + (document.body.dataset.tenant || ''), JSON.stringify({ token: token, exp: Date.now() + (d.expires_in - 60) * 1000 })); } catch (e) {}
       }
       loadTickets();
     }).catch(function (e) {

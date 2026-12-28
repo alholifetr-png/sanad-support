@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : scanner.php
  *  Description : فحص المرفقات من الفيروسات واستخراج محتوى المستندات للذكاء
- *  Version     : 3.0.6
+ *  Version     : 3.0.7
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -164,7 +164,7 @@ function scan_with_clamav(string $filePath, array $cfg): array
     }
 
     $bin = trim((string)$cfg['clamav_bin']);
-    if ($bin !== '' && is_executable($bin) && function_exists('proc_open')) {
+    if ($bin !== '' && preg_match('#/clamd?scan$#', $bin) && is_executable($bin) && function_exists('proc_open')) {
         $proc = @proc_open([$bin, '--no-summary', '--stdout', $filePath], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         if (is_resource($proc)) {
             $out = (string)stream_get_contents($pipes[1]);
@@ -266,8 +266,9 @@ function extract_pdf_pure_php(string $path): string
         foreach ($streams[1] as $st) {
             $decoded = $st;
             if (strlen($st) > 2 && ($st[0] === "\x78" || str_contains(substr($raw, max(0, (int)strpos($raw, $st) - 120), 120), 'FlateDecode'))) {
-                $u = @gzuncompress($st);
-                if ($u === false) $u = @gzinflate($st);
+                // حد أقصى لفك الضغط منعاً لقنابل الضغط
+                $u = @gzuncompress($st, 2 * 1024 * 1024);
+                if ($u === false) $u = @gzinflate($st, 2 * 1024 * 1024);
                 if (is_string($u)) $decoded = $u;
             }
             if (!str_contains($decoded, 'BT') || (!str_contains($decoded, 'Tj') && !str_contains($decoded, 'TJ'))) {

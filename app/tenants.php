@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : tenants.php
  *  Description : إدارة تعدد الشركات والمستأجرين (Multi-Tenancy) وعزل البيانات
- *  Version     : 3.0.6
+ *  Version     : 3.0.7
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -22,6 +22,14 @@ function is_super_admin(?array $u = null): bool
 {
     $u ??= (function_exists('user') && isset($_SESSION) ? user() : null);
     return is_array($u) && $u['role'] === 'admin' && !empty($u['is_super']);
+}
+
+/** الإعدادات العامة للمنصة (تحديثات، نسخ، ترخيص...) تمس كل الشركات */
+function require_super(): array
+{
+    $u = require_role('admin');
+    if (!is_super_admin($u)) abort(403, 'هذه الصفحة مخصصة للمدير الأعلى للمنصة فقط.');
+    return $u;
 }
 
 /** تحديد الشركة الحالية من السياق القسري أو المستخدم أو النطاق أو المعامل ?t= */
