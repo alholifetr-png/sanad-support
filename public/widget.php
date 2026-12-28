@@ -1,13 +1,15 @@
 <?php
 /*
- *  Sanad | سَنَد
- *  --------------------------------------------------------------
+ *  ====================================================================
+ *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
+ *  --------------------------------------------------------------------
  *  File        : widget.php
- *  Description : صفحة الودجت
- *  Version     : 2.2.0
- *  Author      : خضر الحليفي — https://alrase.site
- *  Copyright   : © alrase.site — جميع الحقوق محفوظة
- *  ==============================================================
+ *  Description : صفحة الودجت المضمّن للمواقع والمتاجر الإلكترونية
+ *  Version     : 3.0.0
+ *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
+ *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
+ *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
+ *  ====================================================================
  */
 declare(strict_types=1);
 require __DIR__ . '/../app/bootstrap.php';
@@ -18,22 +20,31 @@ if (!$origins || !license_valid()) {
     http_response_code(503);
     exit;
 }
-header("Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors " . implode(' ', $origins));
+header("Content-Security-Policy: default-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors " . implode(' ', $origins));
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
 header('Cache-Control: no-store');
+
+$bName = brand_name();
+$theme = brand('theme');
 ?>
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title><?= e(config('app_name')) ?></title>
+<title><?= e($bName) ?></title>
 <link rel="stylesheet" href="assets/widget.css?v=<?= e(APP_VERSION) ?>">
 </head>
-<body data-origins="<?= e(implode(' ', $origins)) ?>" data-guests="<?= config('widget')['allow_guests'] ? '1' : '0' ?>">
+<body data-theme="<?= e($theme) ?>" data-origins="<?= e(implode(' ', $origins)) ?>" data-guests="<?= config('widget')['allow_guests'] ? '1' : '0' ?>">
 <header>
-  <span><?= e(config('app_name')) ?></span>
+  <div class="w-brand">
+    <?= brand_mark_html('w-logo') ?>
+    <div>
+      <span class="w-title"><?= e($bName) ?></span>
+      <small class="w-sub"><?= e(brand('tagline')) ?></small>
+    </div>
+  </div>
   <div class="w-actions">
     <button type="button" id="newBtn" hidden>محادثة جديدة</button>
     <button type="button" id="listBtn" hidden>تذاكري</button>
@@ -49,6 +60,7 @@ header('Cache-Control: no-store');
     <button type="submit" id="sendBtn">إرسال</button>
   </div>
 </form>
+<?= ip_copyright_notice(true) ?>
 <script src="assets/widget-app.js" defer></script>
 </body>
 </html>

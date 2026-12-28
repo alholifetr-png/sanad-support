@@ -1,13 +1,15 @@
 <?php
 /*
- *  Sanad | سَنَد
- *  --------------------------------------------------------------
+ *  ====================================================================
+ *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
+ *  --------------------------------------------------------------------
  *  File        : auth.php
- *  Description : الدخول والصلاحيات
- *  Version     : 2.2.0
- *  Author      : خضر الحليفي — https://alrase.site
- *  Copyright   : © alrase.site — جميع الحقوق محفوظة
- *  ==============================================================
+ *  Description : إدارة التوثيق، استعادة الحساب، ودعوات العملاء والموظفين
+ *  Version     : 3.0.0
+ *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
+ *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
+ *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
+ *  ====================================================================
  */
 declare(strict_types=1);
 
@@ -37,8 +39,8 @@ function send_verification(array $u): void
     if (!rate_limit('verify-mail:' . $u['id'], 3, 3600)) return;
     send_mail(
         $u['email'],
-        'أكّد بريدك الإلكتروني',
-        "لتأكيد حسابك افتح الرابط وأدخل كلمة مرورك (صالح 24 ساعة):\n\n"
+        'أكّد بريدك الإلكتروني — ' . brand_name(),
+        "لتأكيد حسابك في " . brand_name() . " افتح الرابط وأدخل كلمة مرورك (صالح 24 ساعة):\n\n"
         . app_link('p=verify&t=' . issue_token((int)$u['id'], 'verify', 86400))
         . "\n\nإن لم تنشئ الحساب فتجاهل الرسالة."
     );
@@ -50,8 +52,8 @@ function send_reset(string $email): void
     if (!$u || !rate_limit('reset-mail:' . $u['id'], 3, 3600)) return;
     send_mail(
         $u['email'],
-        'استعادة كلمة المرور',
-        "لتعيين كلمة مرور جديدة (صالح ساعة واحدة):\n\n"
+        'استعادة كلمة المرور — ' . brand_name(),
+        "لتعيين كلمة مرور جديدة في " . brand_name() . " (صالح ساعة واحدة):\n\n"
         . app_link('p=reset&t=' . issue_token((int)$u['id'], 'reset', 3600))
         . "\n\nإن لم تطلب ذلك فتجاهل الرسالة."
     );
@@ -62,8 +64,8 @@ function send_invite(array $u): void
 {
     send_mail(
         $u['email'],
-        'بيانات حسابك في ' . config('app_name'),
-        "مرحباً {$u['name']}،\n\nأُنشئ لك حساب في " . config('app_name') . ".\n\nبريد الدخول: {$u['email']}\n\nعيّن كلمة مرورك من هذا الرابط (صالح 48 ساعة):\n"
+        'بيانات حسابك في ' . brand_name(),
+        "مرحباً {$u['name']}،\n\nأُنشئ لك حساب في " . brand_name() . ".\n\nبريد الدخول: {$u['email']}\n\nعيّن كلمة مرورك من هذا الرابط (صالح 48 ساعة):\n"
         . app_link('p=reset&t=' . issue_token((int)$u['id'], 'reset', 172800))
         . "\n\nصفحة الدخول:\n" . app_link('p=login')
         . "\n\nإن انتهت مدة الرابط فاستخدم «استعادة كلمة المرور» من صفحة الدخول."

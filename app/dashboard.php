@@ -1,13 +1,15 @@
 <?php
 /*
- *  Sanad | سَنَد
- *  --------------------------------------------------------------
+ *  ====================================================================
+ *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
+ *  --------------------------------------------------------------------
  *  File        : dashboard.php
- *  Description : رسوم ومؤشرات لوحة التحكم
- *  Version     : 2.4.0
- *  Author      : خضر الحليفي — https://alrase.site
- *  Copyright   : © alrase.site — جميع الحقوق محفوظة
- *  ==============================================================
+ *  Description : رسوم ومؤشرات الأداء المتقدمة للوحة التحكم
+ *  Version     : 3.0.0
+ *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
+ *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
+ *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
+ *  ====================================================================
  */
 declare(strict_types=1);
 
@@ -52,8 +54,51 @@ function dashboard_charts(): string
         $median = $s < 60 ? "$s ثانية" : ($s < 3600 ? round($s / 60) . ' دقيقة' : round($s / 3600, 1) . ' ساعة');
     }
 
-    return '<div class="charts"><section class="card"><h3>التذاكر الجديدة خلال 14 يوماً</h3>'
+    $lateCount = 0;
+    foreach (rows("SELECT status, priority, updated_at FROM tickets WHERE status = 'escalated'") as $et) {
+        if (is_late($et)) $lateCount++;
+    }
+
+    // توزيع الأقسام
+    $catRows = rows('SELECT COALESCE(c.name, \'غير مصنّف\') AS cat_name, COUNT(*) AS n FROM tickets t LEFT JOIN categories c ON c.id = t.category_id GROUP BY t.category_id, c.name ORDER BY n DESC LIMIT 6');
+    $catMax  = max(1, ...array_map(fn($r) => (int)$r['n'], $catRows ?: [['n' => 1]]));
+    $catHtml = '';
+    foreach ($catRows as $cr) {
+        $catHtml .= '<div class="dist-row"><span>' . e($cr['cat_name']) . '</span><progress max="' . $catMax . '" value="' . (int)$cr['n'] . '"></progress><b>' . (int)$cr['n'] . '</b></div>';
+    }
+    if ($catHtml === '') $catHtml = '<p class="muted">لا توجد تذاكر بعد.</p>';
+
+    // أداء الموظفين
+    $agentRows = rows(
+        "SELECT u.name,
+                COUNT(t.id) AS total_assigned,
+                SUM(CASE WHEN t.status IN ('resolved','closed') THEN 1 ELSE 0 END) AS done_cnt,
+                AVG(CASE WHEN t.rating > 0 THEN t.rating ELSE NULL END) AS avg_rating
+         FROM users u
+         LEFT JOIN tickets t ON t.assigned_to = u.id
+         WHERE u.role IN ('admin','agent') AND u.active = 1
+         GROUP BY u.id, u.name
+         ORDER BY total_assigned DESC, u.name ASC"
+    );
+    $agentTable = table(
+        ['الموظف', 'المُسندة له', 'المحلولة والمغلقة', 'متوسط التقييم'],
+        array_map(fn($a) => [
+            e($a['name']),
+            (int)$a['total_assigned'],
+            (int)$a['done_cnt'],
+            $a['avg_rating'] ? round((float)$a['avg_rating'], 1) . ' / 5 ★' : '—',
+        ], $agentRows),
+        'لا يوجد موظفون مسجلون.'
+    );
+
+    return '<div class="charts">'
+        . '<section class="card"><h3>التذاكر الجديدة خلال 14 يوماً</h3>'
         . '<svg class="chart" viewBox="0 0 512 155" role="img" aria-label="التذاكر الجديدة يومياً">' . $bars . '</svg></section>'
-        . '<section class="card"><h3>توزيع الحالات</h3>' . $dist
-        . '<p class="muted">وسيط زمن أول رد (آخر 14 يوماً): <strong>' . e($median) . '</strong></p></section></div>';
+        . '<section class="card"><h3>توزيع الحالات ومؤشر الاستجابة</h3>' . $dist
+        . '<p class="muted">وسيط زمن أول رد (آخر 14 يوماً): <strong>' . e($median) . '</strong>'
+        . ($lateCount > 0 ? ' · <span class="badge badge-err">تذاكر متأخرة (SLA): ' . $lateCount . '</span>' : ' · <span class="badge badge-ok">الالتزام بـ SLA ممتاز ✔</span>')
+        . '</p></section>'
+        . '<section class="card"><h3>توزيع التذاكر حسب الأقسام</h3>' . $catHtml . '</section>'
+        . '</div>'
+        . '<h2>أداء فريق الدعم</h2>' . $agentTable;
 }

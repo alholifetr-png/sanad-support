@@ -1,13 +1,15 @@
 <?php
 /*
- *  Sanad | سَنَد
- *  --------------------------------------------------------------
+ *  ====================================================================
+ *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
+ *  --------------------------------------------------------------------
  *  File        : mail.php
- *  Description : البريد والإشعارات (مع دعم Brevo API و SMTP)
- *  Version     : 2.2.1
- *  Author      : خضر الحليفي — https://alrase.site
- *  Copyright   : © alrase.site — جميع الحقوق محفوظة
- *  ==============================================================
+ *  Description : محرك البريد والإشعارات (Brevo API / SMTP / Mail / Log)
+ *  Version     : 3.0.0
+ *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
+ *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
+ *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
+ *  ====================================================================
  */
 declare(strict_types=1);
 
@@ -43,8 +45,8 @@ function send_test_mail(string $to): void
 {
     deliver_mail(
         $to,
-        'رسالة اختبار من ' . (string)config('app_name'),
-        "مرحباً،\n\nهذه رسالة تجريبية للتأكد من عمل إعدادات البريد الإلكتروني بنجاح.\nالوقت (UTC): " . now()
+        'رسالة اختبار من ' . brand_name(),
+        "مرحباً،\n\nهذه رسالة تجريبية من «" . brand_name() . "» للتأكد من عمل إعدادات البريد الإلكتروني بنجاح.\nالوقت (UTC): " . now()
     );
 }
 
@@ -74,7 +76,7 @@ function deliver_mail(string $to, string $subject, string $body): void
 
     $enc = fn(string $s) => '=?UTF-8?B?' . base64_encode(str_replace(["\r", "\n"], ' ', $s)) . '?=';
     $headers = [
-        'From: ' . $enc((string)config('app_name')) . " <$from>",
+        'From: ' . $enc(brand_name()) . " <$from>",
         'MIME-Version: 1.0',
         'Content-Type: text/plain; charset=UTF-8',
         'Content-Transfer-Encoding: base64',
@@ -131,7 +133,7 @@ function brevo_send(array $m, string $from, string $to, string $subject, string 
         throw new RuntimeException('مفتاح Brevo API غير مضبوط.');
     }
     $payload = json_encode([
-        'sender'      => ['name' => (string)config('app_name'), 'email' => $from],
+        'sender'      => ['name' => brand_name(), 'email' => $from],
         'to'          => [['email' => $to]],
         'subject'     => str_replace(["\r", "\n"], ' ', $subject),
         'textContent' => $body,
@@ -224,19 +226,19 @@ function notify_customer(int $ticketId): void
     if (!$u || $u['is_guest'] || !$u['active']) return;
     send_mail(
         $u['email'],
-        "رد جديد على تذكرتك #$ticketId",
-        "وصل رد جديد على تذكرتك #$ticketId.\n\n" . app_link("p=ticket&id=$ticketId")
+        '[' . brand_name() . "] رد جديد على تذكرتك #$ticketId",
+        "وصل رد جديد على تذكرتك #$ticketId في " . brand_name() . ".\n\n" . app_link("p=ticket&id=$ticketId")
     );
 }
 
 function notify_staff(int $ticketId, string $what): void
 {
     if (!rate_limit("notify-staff:$ticketId", 1, 600)) return;
-    telegram_notify("$what: تذكرة #$ticketId\n" . app_link("p=ticket&id=$ticketId"));
+    telegram_notify("[" . brand_name() . "] $what: تذكرة #$ticketId\n" . app_link("p=ticket&id=$ticketId"));
     foreach (rows("SELECT email FROM users WHERE role IN ('agent','admin') AND active = 1") as $u) {
         send_mail(
             $u['email'],
-            "$what: تذكرة #$ticketId",
+            '[' . brand_name() . "] $what: تذكرة #$ticketId",
             "$what في التذكرة #$ticketId.\n\n" . app_link("p=ticket&id=$ticketId")
         );
     }

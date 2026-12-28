@@ -1,13 +1,15 @@
 <?php
 /*
- *  Sanad | سَنَد
- *  --------------------------------------------------------------
+ *  ====================================================================
+ *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
+ *  --------------------------------------------------------------------
  *  File        : core.php
- *  Description : الدوال الأساسية
- *  Version     : 2.2.0
- *  Author      : خضر الحليفي — https://alrase.site
- *  Copyright   : © alrase.site — جميع الحقوق محفوظة
- *  ==============================================================
+ *  Description : النواة الأساسية، قاعدة البيانات، الجلسات، والأمان
+ *  Version     : 3.0.0
+ *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
+ *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
+ *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
+ *  ====================================================================
  */
 declare(strict_types=1);
 
@@ -17,7 +19,9 @@ function config(?string $key = null): mixed
     if ($c === null) {
         $c = require (getenv('SUPPORT_CONFIG') ?: __DIR__ . '/../config/config.php');
         $c += [
-            'app_name'    => 'مركز الدعم',
+            'app_name'    => 'مركز الدعم | سَنَد',
+            'site_name'   => '',
+            'site_url'    => '',
             'app_url'     => '',
             'app_key'     => '',
             'db_user'     => null,
@@ -25,6 +29,7 @@ function config(?string $key = null): mixed
             'force_https' => true,
             'queue'       => 'inline',
             'backup_dir'  => null,
+            'catalog'     => '',
             'mail'        => [],
             'uploads'     => [],
             'widget'      => [],
@@ -83,7 +88,7 @@ function rows(string $sql, array $p = []): array { return q($sql, $p)->fetchAll(
 function now(): string { return gmdate('Y-m-d H:i:s'); }
 function e(mixed $v): string { return htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
 
-/** تنسيق آمن لنصوص الرسائل (يُهرّب HTML بالكامل قبل التنسيق لمنع XSS) */
+/** تنسيق آمن لنصوص الرسائل والمقالات (يُهرّب HTML بالكامل قبل التنسيق لمنع XSS) */
 function format_body(string $text): string
 {
     $blocks = [];
@@ -94,6 +99,8 @@ function format_body(string $text): string
     }, $text) ?? $text;
 
     $safe = e($text);
+    $safe = preg_replace('/^###\s+(.+)$/mu', '<h4 class="msg-h">$1</h4>', $safe) ?? $safe;
+    $safe = preg_replace('/^##\s+(.+)$/mu', '<h3 class="msg-h">$1</h3>', $safe) ?? $safe;
     $safe = preg_replace('/`([^`\n]+)`/u', '<code class="inline-code">$1</code>', $safe) ?? $safe;
     $safe = preg_replace('/\*\*([^*\n]+)\*\*/u', '<strong>$1</strong>', $safe) ?? $safe;
     $safe = preg_replace_callback('#\bhttps?://[^\s<>"\']+#iu', function ($m) {

@@ -1,19 +1,22 @@
 <?php
 /*
- *  Sanad | سَنَد
- *  --------------------------------------------------------------
+ *  ====================================================================
+ *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
+ *  --------------------------------------------------------------------
  *  File        : bootstrap.php
- *  Description : تحميل النظام
- *  Version     : 2.2.1
- *  Author      : خضر الحليفي — https://alrase.site
- *  Copyright   : © alrase.site — جميع الحقوق محفوظة
- *  ==============================================================
+ *  Description : نقطة تحميل وحدات النظام وحماية المجلدات الداخلية
+ *  Version     : 3.0.0
+ *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
+ *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
+ *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
+ *  ====================================================================
  */
 declare(strict_types=1);
 
 foreach ([
     'version',
     'core',
+    'branding',
     'views',
     'mail',
     'queue',
@@ -36,6 +39,6 @@ foreach ([
 foreach (['app', 'config', 'storage', 'examples', 'tests', 'tools'] as $d) {
     $dir = dirname(__DIR__) . "/$d";
     if (is_dir($dir) && !is_file("$dir/.htaccess")) {
-        @file_put_contents("$dir/.htaccess", "Require all denied\n");
+        @file_put_contents("$dir/.htaccess", "Require all denied\nDeny from all\n");
     }
 }

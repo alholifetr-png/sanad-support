@@ -1,13 +1,15 @@
 <?php
 /*
- *  Sanad | سَنَد
- *  --------------------------------------------------------------
+ *  ====================================================================
+ *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
+ *  --------------------------------------------------------------------
  *  File        : install.php
- *  Description : التثبيت والترقية
- *  Version     : 2.2.0
- *  Author      : خضر الحليفي — https://alrase.site
- *  Copyright   : © alrase.site — جميع الحقوق محفوظة
- *  ==============================================================
+ *  Description : أداة التثبيت والترقية الآمنة عبر سطر الأوامر (CLI)
+ *  Version     : 3.0.0
+ *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
+ *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
+ *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
+ *  ====================================================================
  */
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') {
@@ -34,7 +36,7 @@ if (!is_file($cfg)) {
     chmod($cfg, 0640);
     echo "تم إنشاء ملف الإعدادات: $cfg\n";
 }
-foreach (['storage', 'storage/uploads', 'storage/backups'] as $dir) {
+foreach (['storage', 'storage/uploads', 'storage/backups', 'storage/brand'] as $dir) {
     if (!is_dir(__DIR__ . '/' . $dir)) mkdir(__DIR__ . '/' . $dir, 0750, true);
 }
 

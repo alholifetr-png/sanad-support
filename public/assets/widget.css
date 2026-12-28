@@ -1,107 +1,175 @@
 /*
- *  Sanad | سَنَد
- *  --------------------------------------------------------------
+ *  ====================================================================
+ *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
+ *  --------------------------------------------------------------------
  *  File        : widget.css
- *  Description : تنسيق الودجت
- *  Version     : 2.2.0
- *  Author      : خضر الحليفي — https://alrase.site
- *  Copyright   : © alrase.site — جميع الحقوق محفوظة
- *  ==============================================================
+ *  Description : تنسيق الودجت المضمّن مع دعم الثيمات والهوية البصرية
+ *  Version     : 3.0.0
+ *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
+ *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
+ *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
+ *  ====================================================================
  */
+
+:root {
+  --w-head: #0e2d33;
+  --w-accent: #0f6e68;
+  --w-accent-hover: #0a5853;
+  --w-soft: #e6f4f2;
+}
+
+body[data-theme="royal"]   { --w-head: #12214b; --w-accent: #2347c5; --w-accent-hover: #1b38a1; --w-soft: #eaf0ff; }
+body[data-theme="indigo"]  { --w-head: #1b1946; --w-accent: #4f46e5; --w-accent-hover: #4338ca; --w-soft: #eef2ff; }
+body[data-theme="slate"]   { --w-head: #0f172a; --w-accent: #334155; --w-accent-hover: #1e293b; --w-soft: #eef2f6; }
+body[data-theme="amber"]   { --w-head: #291b0e; --w-accent: #b45309; --w-accent-hover: #92400e; --w-soft: #fef3c7; }
+body[data-theme="crimson"] { --w-head: #350d1a; --w-accent: #9f1239; --w-accent-hover: #881337; --w-soft: #ffe4e6; }
+
 * { box-sizing: border-box; }
+
 body {
   margin: 0;
   height: 100vh;
   display: flex;
   flex-direction: column;
-  font: 14px/1.6 system-ui, Tahoma, Arial, sans-serif;
-  color: #1b2232;
-  background: #f4f6fb;
+  font: 14px/1.65 "SF Arabic", "Geeza Pro", "Segoe UI", "Noto Sans Arabic", Tahoma, Arial, sans-serif;
+  color: #132229;
+  background: #f3f6f8;
 }
+
 header {
-  padding: .7rem .9rem;
-  background: #3451d1;
-  color: #fff;
-  font-weight: 700;
+  padding: .75rem .95rem;
+  background: var(--w-head);
+  color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: .5rem;
+  gap: .6rem;
 }
-.w-actions { display: flex; gap: .35rem; }
+
+.w-brand {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  min-width: 0;
+}
+.w-logo { width: 32px; height: 32px; border-radius: 8px; flex-shrink: 0; }
+.brand-logo.w-logo { background: #ffffff; padding: 2px; object-fit: contain; }
+.brand-badge.w-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--w-accent);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1rem;
+}
+.w-title { display: block; font-weight: 700; font-size: .95rem; line-height: 1.25; }
+.w-sub { display: block; font-size: 11px; color: rgba(255, 255, 255, 0.78); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 175px; }
+
+.w-actions { display: flex; gap: .35rem; flex-shrink: 0; }
 .w-actions button {
-  background: rgba(255, 255, 255, 0.18);
-  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
   border: 0;
-  border-radius: 6px;
-  padding: .25rem .6rem;
+  border-radius: 7px;
+  padding: .3rem .65rem;
   font: inherit;
   font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
 }
-.w-actions button:hover { background: rgba(255, 255, 255, 0.3); }
+.w-actions button:hover { background: rgba(255, 255, 255, 0.28); }
 
 main {
   flex: 1;
   overflow-y: auto;
-  padding: .75rem;
+  padding: .8rem;
+  display: flex;
+  flex-direction: column;
+  gap: .55rem;
 }
+
 .msg {
-  background: #fff;
-  border: 1px solid #e1e5ef;
-  border-radius: 10px;
-  padding: .55rem .75rem;
-  margin-bottom: .55rem;
+  background: #ffffff;
+  border: 1px solid #dde5ea;
+  border-radius: 15px;
+  padding: .6rem .8rem;
+  max-width: 90%;
+  overflow-wrap: anywhere;
 }
 .msg p { margin: .15rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.msg.customer { background: #e8ecff; border-color: #d0daff; }
-.msg.ai { border-inline-start: 3px solid #3451d1; }
+.msg.customer {
+  align-self: flex-start;
+  border-start-start-radius: 4px;
+  background: var(--w-soft);
+  border-color: transparent;
+}
+.msg.ai, .msg.agent {
+  align-self: flex-end;
+  border-start-end-radius: 4px;
+}
+.msg.ai { border-inline-start: 3px solid var(--w-accent); }
 .msg.agent { border-inline-start: 3px solid #13794b; }
-small { display: block; color: #646f87; font-size: 11px; }
-.note { text-align: center; color: #646f87; margin: 1rem 0; }
-.att-link { display: inline-block; margin-top: .3rem; font-size: 12px; color: #3451d1; text-decoration: underline; cursor: pointer; background: none; border: 0; padding: 0; }
+
+small { display: block; color: #5a6c75; font-size: 11px; }
+.note { text-align: center; color: #5a6c75; margin: 1.25rem 0; }
+.att-link {
+  display: inline-block;
+  margin-top: .3rem;
+  font-size: 12px;
+  color: var(--w-accent);
+  text-decoration: underline;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+}
 
 .ticket-list { display: flex; flex-direction: column; gap: .5rem; }
 .ticket-item {
   width: 100%;
   text-align: start;
-  background: #fff;
-  color: #1b2232;
-  border: 1px solid #e1e5ef;
+  background: #ffffff;
+  color: #132229;
+  border: 1px solid #dde5ea;
   border-radius: 10px;
-  padding: .65rem .8rem;
+  padding: .65rem .85rem;
   cursor: pointer;
   font: inherit;
 }
-.ticket-item:hover { border-color: #3451d1; }
+.ticket-item:hover { border-color: var(--w-accent); }
 .ticket-item strong { display: block; font-size: 13px; }
 
 .confirm-box {
-  background: #fff;
-  border-top: 2px solid #3451d1;
+  background: #ffffff;
+  border-top: 2px solid var(--w-accent);
   padding: .65rem .75rem;
 }
 .confirm-item p { margin: 0 0 .35rem; font-weight: 600; font-size: 13px; }
 .confirm-item ul { margin: 0 0 .5rem; padding-inline-start: 1.1rem; font-size: 12px; color: #475467; }
 .confirm-btns { display: flex; gap: .5rem; }
-.btn-yes { background: #3451d1; color: #fff; }
-.btn-no { background: #d92d20; color: #fff; }
+.btn-yes { background: var(--w-accent); color: #ffffff; }
+.btn-no { background: #d92d20; color: #ffffff; }
 
 form {
-  padding: .6rem;
-  border-top: 1px solid #e1e5ef;
-  background: #fff;
+  padding: .65rem;
+  border-top: 1px solid #dde5ea;
+  background: #ffffff;
   display: flex;
   flex-direction: column;
   gap: .45rem;
 }
 input[type=text], textarea {
   width: 100%;
-  padding: .5rem .6rem;
-  border: 1px solid #ccd3e0;
+  padding: .52rem .65rem;
+  border: 1px solid #ccd5dc;
   border-radius: 8px;
   font: inherit;
   resize: none;
+}
+input[type=text]:focus, textarea:focus {
+  outline: none;
+  border-color: var(--w-accent);
 }
 form div {
   display: flex;
@@ -111,21 +179,24 @@ form div {
 }
 input[type=file] { min-width: 0; font-size: 12px; }
 button {
-  background: #3451d1;
-  color: #fff;
+  background: var(--w-accent);
+  color: #ffffff;
   border: 0;
   border-radius: 8px;
-  padding: .42rem 1rem;
+  padding: .45rem 1.05rem;
   font: inherit;
+  font-weight: 600;
   cursor: pointer;
 }
+button:hover { background: var(--w-accent-hover); }
 button:disabled { opacity: .6; cursor: wait; }
-/* ===== مظهر 2.3.0 ===== */
-body{font-family:"SF Arabic","Geeza Pro","Segoe UI","Noto Sans Arabic",Tahoma,sans-serif}
-header{background:#10343a;color:#fff}
-.msg{border-radius:16px;overflow-wrap:anywhere}
-.msg.customer{border-start-start-radius:4px}
-.msg.ai,.msg.agent{border-start-end-radius:4px}
-form button,.btn-yes{background:#0f6e68;color:#fff;border-radius:8px}
-input[type=text],textarea{border-radius:8px}
-button:focus-visible{outline:3px solid #e0a030}
+button:focus-visible { outline: 3px solid #d99b26; }
+
+.w-ip {
+  padding: .32rem .6rem;
+  text-align: center;
+  font-size: 11px;
+  color: #5a6c75;
+  background: #f8fafc;
+  border-top: 1px solid #e5ecf0;
+}

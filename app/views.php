@@ -1,13 +1,15 @@
 <?php
 /*
- *  Sanad | سَنَد
- *  --------------------------------------------------------------
+ *  ====================================================================
+ *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
+ *  --------------------------------------------------------------------
  *  File        : views.php
- *  Description : القوالب والعناصر المرئية
- *  Version     : 2.2.1
- *  Author      : خضر الحليفي — https://alrase.site
- *  Copyright   : © alrase.site — جميع الحقوق محفوظة
- *  ==============================================================
+ *  Description : القوالب والعناصر المرئية وتخطيط اللوحة والواجهة
+ *  Version     : 3.0.0
+ *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
+ *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
+ *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
+ *  ====================================================================
  */
 declare(strict_types=1);
 
@@ -22,25 +24,35 @@ function badge(string $group, string $code, string $label): string
 
 function render(string $title, string $body, string $subtitle = ''): void
 {
-    $u   = function_exists('user') && isset($_SESSION) ? user() : null;
-    $cur = is_string($_GET['p'] ?? null) ? $_GET['p'] : 'tickets';
+    $u       = function_exists('user') && isset($_SESSION) ? user() : null;
+    $cur     = is_string($_GET['p'] ?? null) ? $_GET['p'] : 'tickets';
+    $bName   = brand_name();
+    $siteUrl = brand_site_url();
+    $siteNm  = brand('site_name');
+    $theme   = brand('theme');
+
     $nav = '';
     if ($u) {
         $links = ($u['role'] === 'admin' ? ['dashboard' => 'لوحة التحكم'] : [])
-            + ['tickets' => 'التذاكر والردود', 'model' => 'نموذج المساعد'];
+            + [
+                'tickets' => 'التذاكر والردود',
+                'help'    => 'مركز المساعدة',
+                'model'   => 'نموذج المساعد',
+            ];
         if ($u['role'] === 'admin') {
             $links += [
-                'kb'      => 'قاعدة المعرفة',
-                'actions' => 'إجراءات المساعد',
-                'setup'   => 'الأقسام والأدوات',
-                'users'   => 'الموظفون والعملاء',
-                'ai'      => 'نماذج الذكاء',
-                'mail'    => 'إعدادات البريد',
-                'api'     => 'API والودجت',
-                'jobs'    => 'مهام الخلفية',
-                'updates' => 'التحديثات والنسخ',
-                'license' => 'الترخيص',
-                'audit'   => 'سجل التدقيق',
+                'kb'       => 'قاعدة المعرفة',
+                'actions'  => 'إجراءات المساعد',
+                'setup'    => 'الأقسام والأدوات',
+                'branding' => 'الهوية والتخصيص',
+                'users'    => 'الموظفون والعملاء',
+                'ai'       => 'نماذج الذكاء',
+                'mail'     => 'إعدادات البريد',
+                'api'      => 'API والودجت',
+                'jobs'     => 'مهام الخلفية',
+                'updates'  => 'التحديثات والنسخ',
+                'license'  => 'الترخيص',
+                'audit'    => 'سجل التدقيق',
             ];
         } elseif ($u['role'] === 'agent') {
             $links += ['kb' => 'قاعدة المعرفة'];
@@ -63,9 +75,29 @@ function render(string $title, string $body, string $subtitle = ''): void
             if ($p === 'jobs' && $failCount > 0) $cnt = " <span class=\"nav-count nav-warn\">$failCount</span>";
             $nav .= "<a href=\"?p=$p\"$cls><span>$l</span>$cnt</a>";
         }
-        $roleAr = ['admin' => 'مدير', 'agent' => 'موظف دعم', 'customer' => 'عميل'][$u['role']] ?? $u['role'];
-        $nav .= '<div class="user-box"><strong>' . e($u['name']) . '</strong><small>' . e($roleAr) . ' · v' . e(APP_VERSION) . '</small></div>';
+        if ($siteUrl !== '') {
+            $nav .= '<a class="nav-ext" href="' . e($siteUrl) . '" target="_blank" rel="noopener noreferrer"><span>' . e($siteNm !== '' ? $siteNm : 'الموقع الرئيسي') . ' ↗</span></a>';
+        }
+        $roleAr  = ['admin' => 'مدير النظام', 'agent' => 'موظف دعم', 'customer' => 'عميل'][$u['role']] ?? $u['role'];
+        $initial = mb_substr(trim((string)$u['name']), 0, 1) ?: 'م';
+        $nav .= '<div class="user-box">'
+            . '<div class="user-avatar" aria-hidden="true">' . e($initial) . '</div>'
+            . '<div class="user-meta"><strong>' . e($u['name']) . '</strong><small>' . e($roleAr) . ' · v' . e(APP_VERSION) . '</small></div>'
+            . '</div>';
         $nav .= '<form method="post" action="?p=logout">' . csrf_field() . '<button class="link logout-btn">تسجيل الخروج</button></form>';
+    } else {
+        $topLinks = [];
+        if (brand('help_public') === '1') {
+            $topLinks[] = '<a href="?p=help"' . ($cur === 'help' ? ' class="active"' : '') . '>مركز المساعدة</a>';
+        }
+        $topLinks[] = '<a href="?p=login"' . ($cur === 'login' ? ' class="active"' : '') . '>تسجيل الدخول</a>';
+        if (brand('allow_register') === '1') {
+            $topLinks[] = '<a href="?p=register"' . ($cur === 'register' ? ' class="active"' : '') . '>حساب جديد</a>';
+        }
+        if ($siteUrl !== '') {
+            $topLinks[] = '<a href="' . e($siteUrl) . '" target="_blank" rel="noopener noreferrer">' . e($siteNm !== '' ? $siteNm : 'الموقع الرئيسي') . ' ↗</a>';
+        }
+        $nav = '<div class="top-links">' . implode('', $topLinks) . '</div>';
     }
 
     $rawFlash = $_SESSION['flash'] ?? null;
@@ -77,21 +109,34 @@ function render(string $title, string $body, string $subtitle = ''): void
         $flashHtml = '<div class="flash flash-' . e($type) . '">' . e($msg) . '</div>';
     }
 
-    $chat = !$u || !license_valid() ? '' : '<div id="assistant"><section class="as-panel" hidden><div class="as-head">المساعد الذكي</div>'
-        . '<div class="as-log" aria-live="polite"><p class="as-msg bot">أهلاً، كيف أساعدك؟</p></div>'
+    $chat = !$u || !license_valid() ? '' : '<div id="assistant"><section class="as-panel" hidden><div class="as-head">المساعد الذكي — ' . e($bName) . '</div>'
+        . '<div class="as-log" aria-live="polite"><p class="as-msg bot">أهلاً بك في ' . e($bName) . '، كيف أساعدك؟</p></div>'
         . '<form>' . csrf_field() . '<input type="text" name="message" maxlength="1000" placeholder="اكتب سؤالك" aria-label="سؤالك" autocomplete="off"><button type="submit">إرسال</button></form></section>'
         . '<button type="button" class="as-btn" aria-expanded="false" aria-label="المساعد الذكي">💬</button></div>'
         . '<script src="assets/assistant.js?v=' . rawurlencode(APP_VERSION) . '" defer></script>';
+
     $headClass = $u ? 'side' : 'top';
+    $bodyClass = ($u ? 'is-app' : 'is-auth') . (in_array($cur, ['login', 'register', 'forgot', 'reset', 'verify'], true) ? ' is-auth-form' : '');
     $toggleBtn = $u ? '<button type="button" class="menu-toggle" id="menuToggle" aria-label="القائمة">☰</button>' : '';
     $subHtml   = $subtitle !== '' ? '<p class="subtitle">' . e($subtitle) . '</p>' : '';
     $qrScript  = $cur === 'account' ? '<script src="assets/qrcode.min.js" defer></script>' : '';
+    $brandSub  = $siteNm !== '' ? '<small class="brand-sub">' . e($siteNm) . '</small>' : '';
+
+    $brandHtml = '<div class="brand-wrap">'
+        . brand_mark_html('brand-mark-sm')
+        . '<div class="brand-text"><strong>' . e($bName) . '</strong>' . $brandSub . '</div>'
+        . '</div>';
+
+    $authIntro = !$u && in_array($cur, ['login', 'register', 'forgot', 'reset', 'verify'], true)
+        ? '<p class="auth-tagline">' . e(brand('tagline')) . '</p>'
+        : '';
 
     echo '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-        . '<title>' . e($title) . ' — ' . e(config('app_name')) . '</title>'
-        . '<link rel="stylesheet" href="assets/style.css?v=' . rawurlencode(APP_VERSION) . '">' . $qrScript . '<script src="assets/poll.js" defer></script></head><body>'
-        . "<header class=\"$headClass\"><div class=\"brand\"><strong>" . e(config('app_name')) . "</strong>$toggleBtn</div><nav id=\"sideNav\">$nav</nav></header>"
-        . "<main><div class=\"page-head\"><h1>" . e($title) . "</h1>$subHtml</div>$flashHtml$body</main>$chat</body></html>";
+        . '<title>' . e($title) . ' — ' . e($bName) . '</title>'
+        . '<link rel="stylesheet" href="assets/style.css?v=' . rawurlencode(APP_VERSION) . '">' . $qrScript . '<script src="assets/poll.js" defer></script></head>'
+        . '<body data-theme="' . e($theme) . '" class="' . e($bodyClass) . '">'
+        . "<header class=\"$headClass\"><div class=\"brand\">$brandHtml$toggleBtn</div><nav id=\"sideNav\">$nav</nav></header>"
+        . "<main><div class=\"page-head\"><h1>" . e($title) . "</h1>$subHtml$authIntro</div>$flashHtml$body" . ip_copyright_notice() . "</main>$chat</body></html>";
 }
 
 function form(string $action, string $inner, string $button = 'حفظ', string $extraClass = ''): string

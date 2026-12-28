@@ -1,11 +1,15 @@
 <?php
 /*
- *  Sanad | سَنَد
+ *  ====================================================================
+ *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
+ *  --------------------------------------------------------------------
  *  File        : extras.php
- *  Description : الأقسام والردود الجاهزة وتنبيه Telegram ومهلة الرد والتقييم
- *  Version     : 2.7.0
- *  Author      : خضر الحليفي — https://alrase.site
- *  Copyright   : © alrase.site — جميع الحقوق محفوظة
+ *  Description : الأقسام، الردود الجاهزة، تنبيهات Telegram، ومهلة SLA
+ *  Version     : 3.0.0
+ *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
+ *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
+ *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
+ *  ====================================================================
  */
 declare(strict_types=1);
 
@@ -56,7 +60,7 @@ function setup_page(bool $post): void
             $token = input('secret', 100);
             if (preg_match('/^\d+:[A-Za-z0-9_-]+$/', $token)) set_setting('tg_token', encrypt($token));
             set_setting('tg_chat', input('chat', 40));
-            telegram_notify('تم ربط تنبيهات ' . config('app_name'));
+            telegram_notify('تم ربط تنبيهات ' . brand_name());
         }
         elseif ($do === 'vision') set_setting('ai_vision', empty($_POST['vision']) ? '0' : '1');
         audit('setup.' . $do);
@@ -67,9 +71,16 @@ function setup_page(bool $post): void
     $cats = [];
     foreach (categories() as $id => $n) $cats[] = [e($n), $del('cat_del', $id)];
     $canned = array_map(fn($c) => [e($c['title']), $del('canned_del', $c['id'])], rows('SELECT id, title FROM canned ORDER BY id'));
+
+    $brandTip = '<div class="card card-head-row">'
+        . '<div><strong>تخصيص اسم المركز والشعار والألوان</strong><p class="muted">لتغيير اسم المركز (مثل: دعم الراسي) والشعار ورابط الموقع الرئيسي انتقل لصفحة الهوية والتخصيص.</p></div>'
+        . '<a class="btn-outline" href="?p=branding">فتح الهوية والتخصيص ←</a>'
+        . '</div>';
+
     render('الأقسام والأدوات',
-        form('?p=setup', '<input type="hidden" name="do" value="vision"><label class="inline"><input type="checkbox" name="vision" value="1"' . (setting('ai_vision') === '1' ? ' checked' : '') . '> قراءة لقطات العميل بالذكاء (تُرسل الصور لمزود النموذج، ويلزم نموذج يدعم الصور)</label>', 'حفظ') .
-        '<h2>أقسام التذاكر</h2>' . form('?p=setup', '<input type="hidden" name="do" value="cat">' . field('اسم القسم', 'name'), 'إضافة قسم') . table(['القسم', ''], $cats, 'لم تُضف أقسام بعد.')
+        $brandTip
+        . form('?p=setup', '<input type="hidden" name="do" value="vision"><label class="inline"><input type="checkbox" name="vision" value="1"' . (setting('ai_vision') === '1' ? ' checked' : '') . '> قراءة لقطات العميل بالذكاء (تُرسل الصور لمزود النموذج، ويلزم نموذج يدعم الصور)</label>', 'حفظ')
+        . '<h2>أقسام التذاكر</h2>' . form('?p=setup', '<input type="hidden" name="do" value="cat">' . field('اسم القسم', 'name'), 'إضافة قسم') . table(['القسم', ''], $cats, 'لم تُضف أقسام بعد.')
         . '<h2>الردود الجاهزة</h2>' . form('?p=setup', '<input type="hidden" name="do" value="canned">' . field('العنوان', 'name') . field('نص الرد', 'body', 'textarea'), 'إضافة رد') . table(['العنوان', ''], $canned, 'لا توجد ردود جاهزة.')
         . '<h2>تنبيه Telegram</h2>' . form('?p=setup', '<input type="hidden" name="do" value="tg">' . field('توكن البوت (من BotFather)', 'secret', 'password', '', false) . field('معرّف المحادثة (Chat ID)', 'chat', 'text', setting('tg_chat'), false), 'حفظ وإرسال تجربة'));
 }

@@ -1,19 +1,21 @@
 <?php
 /*
- *  Sanad | سَنَد
- *  --------------------------------------------------------------
+ *  ====================================================================
+ *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
+ *  --------------------------------------------------------------------
  *  File        : index.php
- *  Description : الواجهة ولوحة التحكم
- *  Version     : 2.2.1
- *  Author      : خضر الحليفي — https://alrase.site
- *  Copyright   : © alrase.site — جميع الحقوق محفوظة
- *  ==============================================================
+ *  Description : الموجه الرئيسي ولوحة التحكم وبوابة العملاء ومركز المساعدة
+ *  Version     : 3.0.0
+ *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
+ *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
+ *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
+ *  ====================================================================
  */
 declare(strict_types=1);
 require __DIR__ . '/../app/bootstrap.php';
 
 ini_set('display_errors', '0');
-header("Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+header("Content-Security-Policy: default-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
 header('Cache-Control: no-store');
@@ -40,6 +42,10 @@ $page = is_string($_GET['p'] ?? null) ? $_GET['p'] : 'tickets';
 $id   = (int)($_GET['id'] ?? 0);
 $post = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
 if ($post) check_csrf();
+
+if ($page === 'logo') {
+    serve_brand_logo();
+}
 
 // بدون ترخيص سارٍ تبقى صفحات الدخول والحساب وإدخال المفتاح فقط
 $open = ['login', 'logout', 'register', 'verify', 'forgot', 'reset', 'account', 'license'];
@@ -81,6 +87,10 @@ case 'login':
         flash('بيانات الدخول غير صحيحة.', 'error');
         redirect('?p=login');
     }
+    $authLinks = [];
+    if (brand('allow_register') === '1') $authLinks[] = '<a href="?p=register">إنشاء حساب جديد</a>';
+    $authLinks[] = '<a href="?p=forgot">نسيت كلمة المرور؟</a>';
+    if (brand('help_public') === '1' && license_valid()) $authLinks[] = '<a href="?p=help">تصفح مركز المساعدة</a>';
     render(
         'تسجيل الدخول',
         form(
@@ -90,11 +100,14 @@ case 'login':
             . field('رمز المصادقة الثنائية (إن كان مفعلاً)', 'code', 'text', '', false),
             'دخول',
             'auth-card'
-        ) . '<p class="auth-links"><a href="?p=register">إنشاء حساب جديد</a> · <a href="?p=forgot">نسيت كلمة المرور؟</a></p>'
+        ) . '<p class="auth-links">' . implode(' · ', $authLinks) . '</p>'
     );
     break;
 
 case 'register':
+    if (brand('allow_register') !== '1') {
+        abort(403, 'التسجيل الذاتي مغلق حالياً. تواصل مع إدارة ' . brand_name() . '.');
+    }
     if ($post) {
         if (!rate_limit('register:' . client_ip(), 5, 3600)) abort(429, 'حاول لاحقاً.');
         $name  = input('name', 100);
@@ -155,7 +168,7 @@ case 'forgot':
         flash('إن كان البريد مسجلاً فستصلك رسالة الاستعادة خلال دقائق.');
         redirect('?p=login');
     }
-    render('استعادة كلمة المرور', form('?p=forgot', field('البريد الإلكتروني', 'email', 'email'), 'إرسال رابط الاستعادة', 'auth-card'));
+    render('استعادة كلمة المرور', form('?p=forgot', field('البريد الإلكتروني', 'email', 'email'), 'إرسال رابط الاستعادة', 'auth-card') . '<p class="auth-links"><a href="?p=login">العودة لتسجيل الدخول</a></p>');
     break;
 
 case 'reset':
@@ -183,6 +196,86 @@ case 'logout':
     }
     redirect('?p=login');
 
+case 'help':
+    $viewer = user();
+    if (!$viewer && brand('help_public') !== '1') {
+        require_role();
+    }
+    $qHelp = input('q', 100, $_GET);
+    if ($id > 0) {
+        $art = row('SELECT * FROM articles WHERE id = ? AND published = 1 AND staff_only = 0', [$id]);
+        if (!$art) abort(404, 'المقال غير موجود.');
+        $ctaHref = $viewer ? '?p=tickets' : '?p=login';
+        $html = '<article class="card article-view">'
+            . '<div class="article-body">' . format_body($art['body']) . '</div>'
+            . '<div class="article-foot"><a class="btn-outline" href="?p=help">← العودة لمركز المساعدة</a></div>'
+            . '</article>'
+            . '<div class="card card-head-row">'
+            . '<div><strong>هل ما زلت بحاجة إلى مساعدة؟</strong><p class="muted">' . e(brand('hours')) . '</p></div>'
+            . '<a class="btn-outline" href="' . $ctaHref . '">' . ($viewer ? 'فتح تذكرة دعم جديدة' : 'تسجيل الدخول لفتح تذكرة') . '</a>'
+            . '</div>';
+        render($art['title'], $html, 'مركز المعرفة — ' . brand_name());
+        break;
+    }
+
+    $allArts = rows('SELECT id, title, body FROM articles WHERE published = 1 AND staff_only = 0 ORDER BY id DESC');
+    if ($qHelp !== '') {
+        $words = array_slice(array_unique(array_filter(
+            preg_split('/[^\p{L}\p{N}]+/u', ar_normalize($qHelp)) ?: [],
+            fn($w) => mb_strlen($w) > 1
+        )), 0, 12);
+        $filtered = [];
+        foreach ($allArts as $a) {
+            $tNorm = ar_normalize($a['title']);
+            $bNorm = ar_normalize($a['body']);
+            $score = 0;
+            foreach ($words as $w) {
+                $w = preg_replace('/^(ال|وال|بال)(?=.{3})/u', '', $w);
+                $score += (mb_strpos($tNorm, $w) !== false ? 3 : 0) + min(3, mb_substr_count($bNorm, $w));
+            }
+            if ($score > 0) {
+                $a['_score'] = $score;
+                $filtered[] = $a;
+            }
+        }
+        usort($filtered, fn($x, $y) => $y['_score'] <=> $x['_score']);
+        $arts = $filtered;
+    } else {
+        $arts = $allArts;
+    }
+
+    $hero = '<div class="card help-hero">'
+        . '<p class="muted">' . e(brand('tagline')) . ' · ' . e(brand('hours')) . '</p>'
+        . '<form method="get" action="index.php" class="filter-bar mt-sm"><input type="hidden" name="p" value="help">'
+        . '<input type="search" name="q" value="' . e($qHelp) . '" placeholder="ابحث في الأسئلة الشائعة والإرشادات…">'
+        . '<button type="submit">بحث</button>'
+        . ($qHelp !== '' ? '<a class="btn-outline" href="?p=help">الكل</a>' : '')
+        . '</form></div>';
+
+    if (!$arts) {
+        $listHtml = '<div class="card empty-state">لا توجد مقالات مطابقة لبحثك حالياً. يمكنك فتح تذكرة وسيساعدك فريقنا مباشرة.</div>';
+    } else {
+        $cards = '';
+        foreach ($arts as $a) {
+            $excerpt = mb_substr(trim((string)preg_replace('/\s+/u', ' ', strip_tags($a['body']))), 0, 140);
+            $cards .= '<a class="card kb-card" href="?p=help&amp;id=' . (int)$a['id'] . '">'
+                . '<h3>' . e($a['title']) . '</h3>'
+                . '<p class="muted">' . e($excerpt) . (mb_strlen($a['body']) > 140 ? '…' : '') . '</p>'
+                . '<span class="kb-read">قراءة الدليل ←</span>'
+                . '</a>';
+        }
+        $listHtml = '<div class="kb-grid">' . $cards . '</div>';
+    }
+
+    $ctaHref = $viewer ? '?p=tickets' : '?p=login';
+    $ctaBox  = '<div class="card card-head-row mt-md">'
+        . '<div><strong>لم تجد الإجابة المناسبة؟</strong><p class="muted">تواصل مع فريق ' . e(brand_name()) . ' وسيرد عليك المساعد الذكي أو المختص.</p></div>'
+        . '<a class="btn-outline" href="' . $ctaHref . '">' . ($viewer ? 'الانتقال إلى التذاكر' : 'تسجيل الدخول للدعم') . '</a>'
+        . '</div>';
+
+    render('مركز المساعدة', $hero . $listHtml . $ctaBox, 'أدلة الاستخدام والأسئلة الشائعة لـ ' . brand_name());
+    break;
+
 case 'tickets':
     $u = require_role();
     if ($post) {
@@ -201,6 +294,7 @@ case 'tickets':
 
     $staff   = $u['role'] !== 'customer';
     $status  = input('status', 20, $_GET);
+    $filter  = input('filter', 20, $_GET);
     $search  = input('q', 100, $_GET);
     $prio    = input('priority', 20, $_GET);
     $pageNo  = min(100000, max(1, (int)($_GET['page'] ?? 1)));
@@ -216,6 +310,12 @@ case 'tickets':
     if (isset(STATUS[$status])) {
         $where[]  = 't.status = ?';
         $params[] = $status;
+    }
+    if ($staff && $filter === 'unassigned') {
+        $where[] = "t.assigned_to IS NULL AND t.status IN ('open','escalated')";
+    } elseif ($staff && $filter === 'mine') {
+        $where[]  = 't.assigned_to = ?';
+        $params[] = (int)$u['id'];
     }
     if ($staff && isset(PRIORITY[$prio])) {
         $where[]  = 't.priority = ?';
@@ -255,17 +355,36 @@ case 'tickets':
         foreach (rows('SELECT status, COUNT(*) n FROM tickets GROUP BY status') as $r) {
             $counts[$r['status']] = (int)$r['n'];
         }
-        $totalAll = array_sum($counts);
-        $tabs = '<div class="tabs"><a href="?p=tickets" class="' . ($status === '' ? 'active' : '') . '">الكل (' . $totalAll . ')</a>';
+        $totalAll   = array_sum($counts);
+        $unassigned = (int)row("SELECT COUNT(*) n FROM tickets WHERE assigned_to IS NULL AND status IN ('open','escalated')")['n'];
+        $mineCnt    = (int)row('SELECT COUNT(*) n FROM tickets WHERE assigned_to = ?', [$u['id']])['n'];
+        $tabs = '<div class="tabs"><a href="?p=tickets" class="' . ($status === '' && $filter === '' ? 'active' : '') . '">الكل (' . $totalAll . ')</a>';
         foreach (STATUS as $sk => $sl) {
             $cnt = $counts[$sk] ?? 0;
             $tabs .= '<a href="?p=tickets&amp;status=' . $sk . '" class="' . ($status === $sk ? 'active' : '') . '">' . e($sl) . " ($cnt)</a>";
         }
+        $tabs .= '<a href="?p=tickets&amp;filter=unassigned" class="' . ($filter === 'unassigned' ? 'active' : '') . '">غير معيّنة (' . $unassigned . ')</a>';
+        $tabs .= '<a href="?p=tickets&amp;filter=mine" class="' . ($filter === 'mine' ? 'active' : '') . '">المُسندة لي (' . $mineCnt . ')</a>';
         $tabs .= '</div>';
         $body .= $tabs;
     } else {
-        $body .= '<details class="card new-ticket-box"' . ($totalRows === 0 ? ' open' : '') . '><summary>＋ فتح تذكرة دعم جديدة</summary>'
-            . form('?p=tickets', field('الموضوع', 'subject') . field('المنتج والإصدار', 'product', 'text', '', false, 'مثال: سَنَد 2.8.0') . '<div class="row-3"><label><span>القسم</span><select name="category">' . options(categories(), 0, 'غير متأكد، يحدده المساعد') . '</select></label><label><span>الأهمية</span><select name="priority">' . options(array_diff_key(PRIORITY, ['urgent' => 1]), 'normal') . '</select></label></div>' . field('اشرح المشكلة بالتفصيل', 'body', 'textarea') . files_field(), 'إرسال التذكرة', 'inner-form')
+        $myCounts = [];
+        foreach (rows('SELECT status, COUNT(*) n FROM tickets WHERE user_id = ? GROUP BY status', [$u['id']]) as $r) {
+            $myCounts[$r['status']] = (int)$r['n'];
+        }
+        $myTotal = array_sum($myCounts);
+        $body .= '<div class="grid customer-stats">'
+            . '<div class="card stat"><b>' . $myTotal . '</b><span>إجمالي تذاكرك</span></div>'
+            . '<div class="card stat"><b>' . ($myCounts['open'] ?? 0) . '</b><span>قيد المعالجة</span></div>'
+            . '<div class="card stat"><b>' . ($myCounts['escalated'] ?? 0) . '</b><span>لدى المختصين</span></div>'
+            . '<div class="card stat"><b>' . (($myCounts['resolved'] ?? 0) + ($myCounts['closed'] ?? 0)) . '</b><span>محلولة ومغلقة</span></div>'
+            . '</div>'
+            . '<div class="card card-head-row">'
+            . '<div><strong>ساعات الدعم:</strong> <span class="muted">' . e(brand('hours')) . '</span></div>'
+            . '<a class="btn-outline" href="?p=help">تصفح مركز المساعدة أولاً ←</a>'
+            . '</div>'
+            . '<details class="card new-ticket-box"' . ($myTotal === 0 ? ' open' : '') . '><summary>＋ فتح تذكرة دعم جديدة</summary>'
+            . form('?p=tickets', field('الموضوع', 'subject') . field('المنتج والإصدار', 'product', 'text', '', false, 'مثال: باقة الأعمال 2.0') . '<div class="row-3"><label><span>القسم</span><select name="category">' . options(categories(), 0, 'غير متأكد، يحدده المساعد') . '</select></label><label><span>الأهمية</span><select name="priority">' . options(array_diff_key(PRIORITY, ['urgent' => 1]), 'normal') . '</select></label></div>' . field('اشرح المشكلة بالتفصيل', 'body', 'textarea') . files_field(), 'إرسال التذكرة', 'inner-form')
             . '</details>';
     }
 
@@ -275,10 +394,11 @@ case 'tickets':
     }
     $body .= '<form method="get" action="index.php" class="card filter-bar"><input type="hidden" name="p" value="tickets">'
         . ($status !== '' ? '<input type="hidden" name="status" value="' . e($status) . '">' : '')
+        . ($filter !== '' ? '<input type="hidden" name="filter" value="' . e($filter) . '">' : '')
         . '<input type="search" name="q" value="' . e($search) . '" placeholder="ابحث في العناوين' . ($staff ? ' أو اسم العميل/بريده' : '') . '…">'
         . ($staff ? "<select name=\"priority\">$prioOpts</select>" : '')
         . '<button type="submit">بحث</button>'
-        . ($search !== '' || $prio !== '' ? '<a class="btn-outline" href="?p=tickets">مسح</a>' : '')
+        . ($search !== '' || $prio !== '' || $filter !== '' ? '<a class="btn-outline" href="?p=tickets">مسح</a>' : '')
         . '</form>';
 
     $head = $staff
@@ -288,7 +408,7 @@ case 'tickets':
     $rowsHtml = array_map(function ($t) use ($staff, $cats) {
         $link = '<a href="?p=ticket&amp;id=' . (int)$t['id'] . '">' . e($t['subject']) . '</a>'
             . (isset($cats[$t['category_id']]) ? ' <span class="badge">' . e($cats[$t['category_id']]) . '</span>' : '')
-            . ($staff && is_late($t) ? ' <span class="badge badge-err">متأخرة</span>' : '');
+            . ($staff && is_late($t) ? ' <span class="badge badge-err">متأخرة SLA</span>' : '');
         $st   = badge('status', $t['status'], STATUS[$t['status']] ?? $t['status']);
         $pr   = badge('prio', $t['priority'], PRIORITY[$t['priority']] ?? $t['priority']);
         return $staff
@@ -298,6 +418,7 @@ case 'tickets':
 
     $baseQ = '?p=tickets'
         . ($status !== '' ? '&status=' . rawurlencode($status) : '')
+        . ($filter !== '' ? '&filter=' . rawurlencode($filter) : '')
         . ($prio !== '' ? '&priority=' . rawurlencode($prio) : '')
         . ($search !== '' ? '&q=' . rawurlencode($search) : '');
     $body .= table($head, $rowsHtml, 'لا توجد تذاكر مطابقة.') . pager($pageNo, $totalPages, $baseQ);
@@ -335,7 +456,11 @@ case 'ticket':
             }
             redirect("?p=ticket&id=$id");
         }
-        if ($do === 'article' && $staff) {
+        if ($do === 'claim' && $staff) {
+            q('UPDATE tickets SET assigned_to = ?, updated_at = ? WHERE id = ?', [(int)$u['id'], now(), $id]);
+            audit('ticket.claim', "#$id");
+            flash('تم إسناد التذكرة إليك بنجاح.');
+        } elseif ($do === 'article' && $staff) {
             if (!license_valid() || !rate_limit('draft:' . $u['id'], 20, 600)) abort(429, 'تمهّل قليلاً.');
             try {
                 q('INSERT INTO articles (title, body, published, staff_only) VALUES (?,?,0,1)', [mb_substr($t['subject'], 0, 190), ai_article($t)]);
@@ -405,15 +530,23 @@ case 'ticket':
         redirect("?p=ticket&id=$id");
     }
 
-    $who = ['customer' => 'العميل', 'ai' => 'المساعد الذكي', 'agent' => 'الدعم الفني', 'note' => 'ملاحظة داخلية'];
+    $cats  = categories();
+    $who   = ['customer' => 'العميل', 'ai' => 'المساعد الذكي', 'agent' => 'الدعم الفني', 'note' => 'ملاحظة داخلية'];
+    $claimBtn = $staff && !$t['assigned_to']
+        ? '<form method="post" action="?p=ticket&amp;id=' . $id . '" class="inline-actions">' . csrf_field() . '<input type="hidden" name="do" value="claim"><button type="submit" class="btn-outline">✓ استلام التذكرة</button></form>'
+        : '';
+
     $html = '<div class="card ticket-meta">'
         . '<div><span>الحالة:</span> ' . badge('status', $t['status'], STATUS[$t['status']] ?? $t['status']) . '</div>'
         . '<div><span>الأولوية:</span> ' . badge('prio', $t['priority'], PRIORITY[$t['priority']] ?? $t['priority']) . '</div>'
+        . (isset($cats[$t['category_id']]) ? '<div><span>القسم:</span> <span class="badge">' . e($cats[$t['category_id']]) . '</span></div>' : '')
         . ($t['product'] !== '' ? '<div><span>المنتج:</span> ' . e($t['product']) . '</div>' : '')
+        . ($staff && is_late($t) ? '<div><span class="badge badge-err">متجاوزة مهلة SLA</span></div>' : '')
+        . ($t['rating'] > 0 ? '<div><span>التقييم:</span> <span class="badge badge-ok">' . (int)$t['rating'] . ' / 5 ★</span></div>' : '')
         . ($staff ? '<div><span>العميل:</span> <strong>' . e($t['customer_name']) . '</strong> <small>(' . e($t['customer_email']) . ')</small></div>' : '')
         . ($staff ? '<div><span>الموظف المكلّف:</span> ' . e($t['agent_name'] ?: 'غير معيّن') . '</div>' : '')
         . '<div><span>آخر تحديث:</span> <small>' . e($t['updated_at']) . ' UTC</small></div>'
-        . '<div><a class="btn-outline" href="?p=ticket&amp;id=' . $id . '">↻ تحديث</a></div>'
+        . '<div class="inline-actions">' . $claimBtn . '<a class="btn-outline" href="?p=ticket&amp;id=' . $id . '">↻ تحديث</a></div>'
         . '</div>';
 
     $files = ticket_files($id);
@@ -540,6 +673,10 @@ case 'setup':
     setup_page($post);
     break;
 
+case 'branding':
+    branding_page($post);
+    break;
+
 case 'poll':
     $u = require_role();
     $t = row('SELECT user_id FROM tickets WHERE id = ?', [$id]);
@@ -597,7 +734,8 @@ case 'dashboard':
     $pendingJobs = $n("jobs WHERE status IN ('pending','running')");
     $failedJobs  = $n("jobs WHERE status = 'failed'");
     $mc = mail_config();
-    $health = '<div class="card"><h3>حالة النظام</h3><ul class="health-list">'
+    $health = '<div class="card"><h3>حالة النظام والهوية</h3><ul class="health-list">'
+        . '<li>اسم المركز المفعّل: <strong>' . e(brand_name()) . '</strong> (<a href="?p=branding">تخصيص الهوية</a>)</li>'
         . '<li>إصدار السكربت: <strong>v' . e(APP_VERSION) . '</strong> (<a href="?p=updates">فحص التحديثات</a>)</li>'
         . '<li>الترخيص: ' . (license_valid() ? '<strong>سارٍ ✔</strong>' : '<strong>غير مفعّل ✘</strong>') . '</li>'
         . '<li>نماذج الذكاء المفعّلة: <strong>' . count(ai_enabled()) . '</strong></li>'
@@ -851,7 +989,7 @@ case 'updates':
     }
 
     $ghCard = '<section class="card update-card">'
-        . '<div class="card-head-row"><h2>سَنَد — التحديث عبر GitHub</h2><span class="badge badge-ok">● v' . e(APP_VERSION) . '</span></div>'
+        . '<div class="card-head-row"><h2>' . e(APP_PRODUCT) . ' — التحديث عبر GitHub</h2><span class="badge badge-ok">● v' . e(APP_VERSION) . '</span></div>'
         . '<p class="muted">المستودع: <code class="inline-code">' . e($uc['repo']) . '</code> · التوقيع الرقمي: '
         . ($sigOn ? '<strong class="text-ok">مفعّل (Ed25519)</strong>' : '<strong>غير مضبوط</strong>') . '</p>'
         . $warnBox
@@ -1104,8 +1242,8 @@ case 'kb':
             '?p=kb' . ($a ? "&id=$id" : ''),
             field('العنوان', 'title', 'text', $a['title'] ?? '')
             . field('المحتوى', 'body', 'textarea', $a['body'] ?? '')
-            . "<label class=\"inline\"><input type=\"checkbox\" name=\"published\" value=\"1\"$chk> منشور (يقرؤه المساعد الذكي)</label>"
-            . '<label class="inline"><input type="checkbox" name="staff_only" value="1"' . (!empty($a['staff_only']) ? ' checked' : '') . '> للموظفين فقط (لا يراه مساعد العميل)</label>',
+            . "<label class=\"inline\"><input type=\"checkbox\" name=\"published\" value=\"1\"$chk> منشور (يقرؤه المساعد الذكي ويظهر في مركز المساعدة)</label>"
+            . '<label class="inline"><input type="checkbox" name="staff_only" value="1"' . (!empty($a['staff_only']) ? ' checked' : '') . '> للموظفين فقط (لا يراه العملاء ولا مساعد العميل)</label>',
             $a ? 'تحديث المقال' : 'إضافة مقال'
         )
         . table(['العنوان', 'الحالة', ''], $rowsHtml, 'لا توجد مقالات في قاعدة المعرفة بعد.')
@@ -1206,10 +1344,10 @@ case 'users':
             e($x['role']),
             $x['totp_enc'] ? 'مفعّلة ✔' : '—',
             $x['active'] ? '<span class="badge badge-ok">نشط</span>' : '<span class="badge badge-err">معطّل</span>',
-            (int)$x['id'] !== (int)$me['id']
+            '<a class="btn-outline" href="?p=user&amp;id=' . (int)$x['id'] . '">تعديل</a> ' . ((int)$x['id'] !== (int)$me['id']
                 ? '<form method="post" action="?p=users&amp;id=' . (int)$x['id'] . '">' . csrf_field() . '<input type="hidden" name="do" value="toggle"><button class="btn-outline">' . ($x['active'] ? 'تعطيل' : 'تفعيل') . '</button></form>'
                   . ($x['role'] === 'customer' ? delete_box('?p=users&id=' . (int)$x['id'], 'delete', 'حذف', 'أحذف العميل وكل تذاكره نهائياً') : '')
-                : '—',
+                : ''),
         ],
         rows('SELECT * FROM users WHERE is_guest = 0 ORDER BY id DESC LIMIT 500')
     );
@@ -1225,6 +1363,52 @@ case 'users':
             'إضافة مستخدم'
         )
         . table(['الاسم', 'البريد', 'الدور', '2FA', 'الحالة', ''], $list)
+    );
+    break;
+
+case 'user':
+    $me = require_role('admin');
+    $x  = row('SELECT * FROM users WHERE id = ? AND is_guest = 0', [$id]);
+    if (!$x) abort(404, 'المستخدم غير موجود.');
+    $self  = (int)$x['id'] === (int)$me['id'];
+    $staff = $x['role'] !== 'customer';
+    if ($post) {
+        $name  = input('name', 100);
+        $email = mb_strtolower(input('email', 190));
+        $pw    = (string)($_POST['password'] ?? '');
+        // الدور يتغير بين موظف ومدير فقط، ولا يغير المدير دور نفسه
+        $role  = $staff && !$self && in_array(input('role', 10), ['agent', 'admin'], true) ? input('role', 10) : $x['role'];
+        $err = null;
+        if (!rate_limit('user-edit:' . $me['id'], 20, 900) || !password_verify((string)($_POST['current'] ?? ''), $me['password_hash'])) $err = 'كلمة مرورك الحالية غير صحيحة.';
+        elseif ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) $err = 'أدخل اسماً وبريداً صالحين.';
+        elseif (row('SELECT id FROM users WHERE email = ? AND id <> ?', [$email, $id])) $err = 'البريد مستخدم لحساب آخر.';
+        elseif ($pw !== '') $err = password_problem($pw);
+        if ($err) {
+            flash($err, 'error');
+            redirect("?p=user&id=$id");
+        }
+        q('UPDATE users SET name = ?, email = ?, role = ? WHERE id = ?', [$name, $email, $role, $id]);
+        if ($pw !== '') q('UPDATE users SET password_hash = ?, verified = 1 WHERE id = ?', [hash_password($pw), $id]);
+        if (!$self && input('reset_2fa', 1) === '1') q('UPDATE users SET totp_enc = NULL, totp_last = 0 WHERE id = ?', [$id]);
+        // روابط الاستعادة القديمة تبطل بعد تغيير البريد أو كلمة المرور
+        if ($pw !== '' || $email !== $x['email']) q('DELETE FROM tokens WHERE user_id = ?', [$id]);
+        if ($self && $pw !== '') login_session(row('SELECT * FROM users WHERE id = ?', [$id]));
+        audit('user.edit', "$id $email $role" . ($pw !== '' ? ' password' : ''));
+        flash('تم حفظ بيانات المستخدم.');
+        redirect('?p=users');
+    }
+    render(
+        'تعديل: ' . $x['name'],
+        form(
+            "?p=user&id=$id",
+            field('الاسم', 'name', 'text', (string)$x['name'])
+            . field('البريد الإلكتروني', 'email', 'email', (string)$x['email'])
+            . field('كلمة مرور جديدة (اتركها فارغة للإبقاء على الحالية)', 'password', 'password', '', false)
+            . ($staff && !$self ? '<label><span>الدور</span><select name="role">' . options(['agent' => 'موظف دعم', 'admin' => 'مدير'], $x['role']) . '</select></label>' : '')
+            . (!$self && $x['totp_enc'] ? '<label class="inline"><input type="checkbox" name="reset_2fa" value="1"> إلغاء المصادقة الثنائية (عند فقد الجوال)</label>' : '')
+            . field('كلمة مرورك أنت (للتأكيد)', 'current', 'password'),
+            'حفظ التعديلات'
+        ) . '<p><a class="btn-outline" href="?p=users">رجوع</a></p>'
     );
     break;
 
@@ -1269,8 +1453,9 @@ case 'account':
     );
     if (!$u['totp_enc']) {
         $_SESSION['totp_new'] ??= totp_secret();
-        $issuer = rawurlencode((string)config('app_name'));
-        $label  = rawurlencode((string)config('app_name') . ':' . $u['email']);
+        $bName  = brand_name();
+        $issuer = rawurlencode($bName);
+        $label  = rawurlencode($bName . ':' . $u['email']);
         $otpUri = 'otpauth://totp/' . $label . '?secret=' . $_SESSION['totp_new'] . '&issuer=' . $issuer;
         $html .= form(
             '?p=account',
