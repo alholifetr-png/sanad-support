@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : widget.php
  *  Description : صفحة الودجت المضمّن للمواقع والمتاجر الإلكترونية
- *  Version     : 3.0.3
+ *  Version     : 3.0.4
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -61,6 +61,6 @@ $theme = brand('theme');
   </div>
 </form>
 <?= ip_copyright_notice(true) ?>
-<script src="assets/widget-app.js" defer></script>
+<script src="assets/widget-app.js?v=<?= filemtime(__DIR__ . "/assets/widget-app.js") ?>" defer></script>
 </body>
 </html>

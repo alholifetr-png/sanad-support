@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : index.php
  *  Description : الموجه الرئيسي ولوحة التحكم وبوابة العملاء ومركز المساعدة
- *  Version     : 3.0.3
+ *  Version     : 3.0.4
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -748,13 +748,18 @@ case 'ticket':
 case 'assistant':
     $u = require_role();
     header('Content-Type: application/json; charset=utf-8');
+    if ($post && input('do', 10) === 'clear') {
+        set_setting('chat_' . (int)$u['id'], '[]');
+        echo json_encode(['ok' => true]);
+        break;
+    }
     $msg = input('message', 1000);
     if (!$post || $msg === '' || !rate_limit('chat:' . $u['id'], 15, 300)) {
         echo json_encode(['error' => 'تمهّل قليلاً ثم أعد المحاولة.'], JSON_UNESCAPED_UNICODE);
         break;
     }
-    $history = ($_SESSION['chat_uid'] ?? 0) === (int)$u['id'] ? $_SESSION['chat'] : [];
-    $history[] = ['role' => 'user', 'content' => $msg];
+    ignore_user_abort(true); // يكتمل الرد ويُحفظ حتى لو غادر المستخدم الصفحة
+    $history = chat_add((int)$u['id'], 'user', $msg);
     session_write_close();
     try {
         $reply = assistant_reply($u, $history);
@@ -763,10 +768,7 @@ case 'assistant':
         echo json_encode(['error' => 'المساعد غير متاح حالياً. افتح تذكرة وسنرد عليك.'], JSON_UNESCAPED_UNICODE);
         break;
     }
-    session_start();
-    $history[] = ['role' => 'assistant', 'content' => $reply];
-    $_SESSION['chat'] = array_slice($history, -10);
-    $_SESSION['chat_uid'] = (int)$u['id'];
+    chat_add((int)$u['id'], 'assistant', $reply);
     echo json_encode(['reply' => $reply], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     break;
 

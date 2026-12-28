@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : views.php
  *  Description : القوالب والعناصر المرئية وتخطيط اللوحة والواجهة
- *  Version     : 3.0.3
+ *  Version     : 3.0.4
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -109,11 +109,17 @@ function render(string $title, string $body, string $subtitle = ''): void
         $flashHtml = '<div class="flash flash-' . e($type) . '">' . e($msg) . '</div>';
     }
 
-    $chat = !$u || !license_valid() ? '' : '<div id="assistant"><section class="as-panel" hidden><div class="as-head">المساعد الذكي — ' . e($bName) . '</div>'
-        . '<div class="as-log" aria-live="polite"><p class="as-msg bot">أهلاً بك في ' . e($bName) . '، كيف أساعدك؟</p></div>'
+    $saved = '';
+    if ($u) {
+        foreach (json_decode(setting('chat_' . (int)$u['id']) ?: '[]', true) ?: [] as $m) {
+            $saved .= '<p class="as-msg ' . ($m['role'] === 'user' ? 'me' : 'bot') . '">' . e($m['content']) . '</p>';
+        }
+    }
+    $chat = !$u || !license_valid() ? '' : '<div id="assistant"><section class="as-panel" hidden><div class="as-head">المساعد الذكي — ' . e($bName) . ' <button type="button" class="as-new">محادثة جديدة</button></div>'
+        . '<div class="as-log" aria-live="polite"><p class="as-msg bot">أهلاً بك في ' . e($bName) . '، كيف أساعدك؟</p>' . $saved . '</div>'
         . '<form>' . csrf_field() . '<input type="text" name="message" maxlength="1000" placeholder="اكتب سؤالك" aria-label="سؤالك" autocomplete="off"><button type="submit">إرسال</button></form></section>'
         . '<button type="button" class="as-btn" aria-expanded="false" aria-label="المساعد الذكي">💬</button></div>'
-        . '<script src="assets/assistant.js?v=' . rawurlencode(APP_VERSION) . '" defer></script>';
+        . '<script src="assets/assistant.js?v=' . filemtime(__DIR__ . '/../public/assets/assistant.js') . '" defer></script>';
 
     $headClass = $u ? 'side' : 'top';
     $bodyClass = ($u ? 'is-app' : 'is-auth') . (in_array($cur, ['login', 'register', 'forgot', 'reset', 'verify'], true) ? ' is-auth-form' : '');
@@ -133,7 +139,7 @@ function render(string $title, string $body, string $subtitle = ''): void
 
     echo '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         . '<title>' . e($title) . ' — ' . e($bName) . '</title>'
-        . '<link rel="stylesheet" href="assets/style.css?v=' . rawurlencode(APP_VERSION) . '">' . $qrScript . '<script src="assets/poll.js" defer></script></head>'
+        . '<link rel="stylesheet" href="assets/style.css?v=' . filemtime(__DIR__ . '/../public/assets/style.css') . '">' . $qrScript . '<script src="assets/poll.js" defer></script></head>'
         . '<body data-theme="' . e($theme) . '" class="' . e($bodyClass) . '">'
         . "<header class=\"$headClass\"><div class=\"brand\">$brandHtml$toggleBtn</div><nav id=\"sideNav\">$nav</nav></header>"
         . "<main><div class=\"page-head\"><h1>" . e($title) . "</h1>$subHtml$authIntro</div>$flashHtml$body" . ip_copyright_notice() . "</main>$chat</body></html>";

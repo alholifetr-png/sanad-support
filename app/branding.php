@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : branding.php
  *  Description : إدارة الهوية البصرية والتخصيص (White-Label) وحقوق الملكية
- *  Version     : 3.0.3
+ *  Version     : 3.0.4
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).

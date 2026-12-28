@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : ai.php
  *  Description : قائد منظومة الدعم الذكي — الحلول، المراجعة، والتصعيد
- *  Version     : 3.0.3
+ *  Version     : 3.0.4
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -542,7 +542,7 @@ function ai_run(int $ticketId): void
 
     try {
         $model = ai_choice($customer['ai_model'] ?? null);
-        if (ai_key(explode(':', $model, 2)[0]) === '') throw new RuntimeException('no api key');
+        if (!ai_candidates($model)) throw new RuntimeException('no api key');
         $ran = [];
         for ($step = 0; $step < 6; $step++) {
             q('UPDATE tickets SET ai_lock = ? WHERE id = ?', [time() + 300, $ticketId]);

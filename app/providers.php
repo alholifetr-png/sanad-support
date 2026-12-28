@@ -1,13 +1,15 @@
 <?php
 /*
- *  Sanad | سَنَد
- *  --------------------------------------------------------------
+ *  ====================================================================
+ *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
+ *  --------------------------------------------------------------------
  *  File        : providers.php
  *  Description : مزودو نماذج الذكاء
- *  Version     : 3.0.3
- *  Author      : خضر الحليفي — https://alrase.site
- *  Copyright   : © alrase.site — جميع الحقوق محفوظة
- *  ==============================================================
+ *  Version     : 3.0.4
+ *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
+ *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
+ *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
+ *  ====================================================================
  */
 declare(strict_types=1);
 
@@ -87,11 +89,52 @@ function ai_fetch_models(string $p, ?string &$error = null): array
     return array_values(preg_grep('~embed|whisper|tts|audio|image|imagen|veo|dall|moderation|guard|realtime|transcri~i', $ids, PREG_GREP_INVERT));
 }
 
+/** ترتيب المحاولة: المطلوب ثم الافتراضي ثم بقية المفعّلة، والمتعطل مؤخراً في الآخر */
+function ai_candidates(string $first): array
+{
+    $all = array_unique([$first, ai_choice(null), ...ai_enabled()]);
+    $all = array_values(array_filter($all, fn($m) => ai_key(explode(':', $m, 2)[0]) !== ''));
+    $ok = $cool = [];
+    foreach ($all as $m) {
+        if ((int)setting('cd_' . md5($m)) > time()) $cool[] = $m;
+        else $ok[] = $m;
+    }
+    return [...$ok, ...$cool];
+}
+
+/** يستدعي النموذج، وعند تعطله ينتقل تلقائياً إلى التالي */
 function ai_call(array $payload): array
+{
+    $start = time();
+    $last = null;
+    foreach (ai_candidates($payload['model']) as $m) {
+        try {
+            return ai_call_one(['model' => $m] + $payload);
+        } catch (RuntimeException $ex) {
+            $last = $ex;
+            set_setting('cd_' . md5($m), (string)(time() + 300));
+            error_log("ai failover from $m: " . $ex->getMessage());
+        }
+        if (time() - $start > 90) break;
+    }
+    throw $last ?? new RuntimeException('AI: no model with an API key');
+}
+
+function ai_call_one(array $payload): array
 {
     [$p, $model] = explode(':', $payload['model'], 2);
     $payload['model'] = $model;
     if ($p === 'anthropic') {
+        // حذف الحقول الإضافية القادمة من مزود آخر
+        foreach ($payload['messages'] as &$mm) {
+            if (!is_array($mm['content'])) continue;
+            $mm['content'] = array_map(function ($b) {
+                $b = (array)$b;
+                unset($b['raw'], $b['raw_from']);
+                return $b;
+            }, $mm['content']);
+        }
+        unset($mm);
         $r = ai_http($p, (string)config('ai')['endpoint'], $payload);
         if (!$r['ok'] || !isset($r['data']->content)) {
             throw new RuntimeException('AI anthropic failed: ' . $r['error']);
@@ -118,7 +161,14 @@ function ai_call(array $payload): array
             if ($b->type === 'tool_result') {
                 $msgs[] = ['role' => 'tool', 'tool_call_id' => $b->tool_use_id, 'content' => (string)$b->content];
             } elseif ($b->type === 'tool_use') {
-                $calls[] = $b->raw;
+                if (($b->raw_from ?? '') === "$p:$model") {
+                    $calls[] = $b->raw;
+                } else {
+                    // استدعاء أداة بدأه نموذج آخر: نعيد بناءه بالصيغة العامة
+                    $c = ['id' => $b->id, 'type' => 'function', 'function' => ['name' => $b->name, 'arguments' => json_encode($b->input, JSON_UNESCAPED_UNICODE)]];
+                    if ($p === 'google') $c['extra_content'] = ['google' => ['thought_signature' => 'skip_thought_signature_validator']];
+                    $calls[] = $c;
+                }
             } elseif ($b->type === 'text') {
                 $text .= $b->text;
             }
@@ -153,6 +203,7 @@ function ai_call(array $payload): array
             'name'  => $c->function->name,
             'input' => json_decode($c->function->arguments ?: '{}') ?: new stdClass(),
             'raw'   => $c,
+            'raw_from' => "$p:$model",
         ];
     }
     return ['content' => $content, 'stop_reason' => empty($m->tool_calls) ? 'end_turn' : 'tool_use'];

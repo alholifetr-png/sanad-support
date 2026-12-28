@@ -1,12 +1,14 @@
 /*
- *  Sanad | سَنَد
- *  --------------------------------------------------------------
+ *  ====================================================================
+ *  Sanad | سَنَد — Enterprise AI Support & Helpdesk Platform
+ *  --------------------------------------------------------------------
  *  File        : widget-app.js
  *  Description : تطبيق المحادثة داخل الودجت
- *  Version     : 3.0.3
- *  Author      : خضر الحليفي — https://alrase.site
- *  Copyright   : © alrase.site — جميع الحقوق محفوظة
- *  ==============================================================
+ *  Version     : 3.0.4
+ *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
+ *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
+ *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
+ *  ====================================================================
  */
 (function () {
   'use strict';
@@ -235,12 +237,26 @@
       showNote('الرجاء تسجيل الدخول أولاً لاستخدام الدعم.');
       return;
     }
+    // الزائر يستعيد محادثته بعد تحديث الصفحة (صالحة 24 ساعة)
+    if (!identity) {
+      try {
+        var saved = JSON.parse(localStorage.getItem('sanad-guest') || 'null');
+        if (saved && saved.exp > Date.now()) {
+          token = saved.token;
+          loadTickets();
+          return;
+        }
+      } catch (e) {}
+    }
     api('session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ identity: identity || '', name: name || '' })
     }).then(function (d) {
       token = d.token;
+      if (d.is_guest) {
+        try { localStorage.setItem('sanad-guest', JSON.stringify({ token: token, exp: Date.now() + (d.expires_in - 60) * 1000 })); } catch (e) {}
+      }
       loadTickets();
     }).catch(function (e) {
       showNote('تعذر بدء الجلسة: ' + e.message);

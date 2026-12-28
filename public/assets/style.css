@@ -4,7 +4,7 @@
  *  --------------------------------------------------------------------
  *  File        : style.css
  *  Description : نظام التصميم المؤسسي الكامل، الثيمات، وبطاقات قائد الدعم
- *  Version     : 3.0.3
+ *  Version     : 3.0.4
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -675,3 +675,4 @@ legend { font-weight: 700; padding: 0 .5rem; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
 }
+.as-new { float: left; background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.5); border-radius: 8px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
