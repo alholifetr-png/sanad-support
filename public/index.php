@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : index.php
  *  Description : الموجه الرئيسي ولوحة التحكم وبوابة العملاء ومركز المساعدة
- *  Version     : 3.0.7
+ *  Version     : 3.0.8
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -340,14 +340,16 @@ case 'tickets':
         redirect("?p=ticket&id=$newTid");
     }
 
-    $staff   = $u['role'] !== 'customer';
-    $status  = input('status', 20, $_GET);
-    $filter  = input('filter', 20, $_GET);
-    $search  = input('q', 100, $_GET);
-    $prio    = input('priority', 20, $_GET);
-    $pageNo  = min(100000, max(1, (int)($_GET['page'] ?? 1)));
-    $perPage = 25;
-    $offset  = ($pageNo - 1) * $perPage;
+    $staff     = $u['role'] !== 'customer';
+    $status    = input('status', 20, $_GET);
+    $filter    = input('filter', 20, $_GET);
+    $search    = input('q', 100, $_GET);
+    $prio      = input('priority', 20, $_GET);
+    $catFilter = (int)($_GET['category'] ?? 0);
+    $pageNo    = min(100000, max(1, (int)($_GET['page'] ?? 1)));
+    $perPage   = 25;
+    $offset    = ($pageNo - 1) * $perPage;
+    $cats      = categories($tid);
 
     $where  = ['t.tenant_id = ?'];
     $params = [$tid];
@@ -368,6 +370,10 @@ case 'tickets':
     if ($staff && isset(PRIORITY[$prio])) {
         $where[]  = 't.priority = ?';
         $params[] = $prio;
+    }
+    if ($staff && $catFilter > 0 && isset($cats[$catFilter])) {
+        $where[]  = 't.category_id = ?';
+        $params[] = $catFilter;
     }
     if ($search !== '') {
         $like = '%' . $search . '%';
@@ -437,7 +443,7 @@ case 'tickets':
                 '?p=tickets',
                 field('الموضوع', 'subject')
                 . field('المنتج والإصدار', 'product', 'text', '', false, 'مثال: باقة الأعمال 2.0')
-                . '<div class="row-3"><label><span>القسم</span><select name="category">' . options(categories($tid), 0, 'غير متأكد، يحدده المساعد') . '</select></label><label><span>الأهمية</span><select name="priority">' . options(array_diff_key(PRIORITY, ['urgent' => 1]), 'normal') . '</select></label></div>'
+                . '<div class="row-3"><label><span>القسم</span><select name="category">' . options($cats, 0, 'غير متأكد، يحدده المساعد') . '</select></label><label><span>الأهمية</span><select name="priority">' . options(array_diff_key(PRIORITY, ['urgent' => 1]), 'normal') . '</select></label></div>'
                 . field('اشرح المشكلة بالتفصيل', 'body', 'textarea')
                 . files_field()
                 . '<label class="inline"><input type="checkbox" name="ai_opt_out" value="1"' . $optDef . '> عدم إرسال هذه التذكرة لمزود الذكاء الاصطناعي (توجيه مباشر للفريق البشري فقط)</label>'
@@ -452,19 +458,23 @@ case 'tickets':
     foreach (PRIORITY as $pk => $pl) {
         $prioOpts .= "<option value=\"$pk\"" . ($prio === $pk ? ' selected' : '') . '>' . e($pl) . '</option>';
     }
+    $catOpts = '<option value="0">كل الأقسام</option>';
+    foreach ($cats as $ck => $cl) {
+        $catOpts .= '<option value="' . (int)$ck . '"' . ($catFilter === (int)$ck ? ' selected' : '') . '>' . e($cl) . '</option>';
+    }
     $body .= '<form method="get" action="index.php" class="card filter-bar"><input type="hidden" name="p" value="tickets">'
         . ($status !== '' ? '<input type="hidden" name="status" value="' . e($status) . '">' : '')
         . ($filter !== '' ? '<input type="hidden" name="filter" value="' . e($filter) . '">' : '')
         . '<input type="search" name="q" value="' . e($search) . '" placeholder="ابحث في العناوين' . ($staff ? ' أو اسم العميل/بريده' : '') . '…">'
         . ($staff ? "<select name=\"priority\">$prioOpts</select>" : '')
+        . ($staff && $cats ? "<select name=\"category\">$catOpts</select>" : '')
         . '<button type="submit">بحث</button>'
-        . ($search !== '' || $prio !== '' || $filter !== '' ? '<a class="btn-outline" href="?p=tickets">مسح</a>' : '')
+        . ($search !== '' || $prio !== '' || $filter !== '' || $catFilter > 0 ? '<a class="btn-outline" href="?p=tickets">مسح</a>' : '')
         . '</form>';
 
     $head = $staff
         ? ['#', 'الموضوع', 'العميل', 'الحالة', 'الأولوية', 'المكلّف', 'آخر تحديث (UTC)']
         : ['#', 'الموضوع', 'الحالة', 'الأولوية', 'آخر تحديث (UTC)'];
-    $cats = categories($tid);
     $rowsHtml = array_map(function ($t) use ($staff, $cats) {
         $link = '<a href="?p=ticket&amp;id=' . (int)$t['id'] . '">' . e($t['subject']) . '</a>'
             . (isset($cats[$t['category_id']]) ? ' <span class="badge">' . e($cats[$t['category_id']]) . '</span>' : '')
@@ -481,6 +491,7 @@ case 'tickets':
         . ($status !== '' ? '&status=' . rawurlencode($status) : '')
         . ($filter !== '' ? '&filter=' . rawurlencode($filter) : '')
         . ($prio !== '' ? '&priority=' . rawurlencode($prio) : '')
+        . ($catFilter > 0 ? '&category=' . $catFilter : '')
         . ($search !== '' ? '&q=' . rawurlencode($search) : '');
     $body .= table($head, $rowsHtml, 'لا توجد تذاكر مطابقة.') . pager($pageNo, $totalPages, $baseQ);
     render('التذاكر والردود', $body);
@@ -646,7 +657,7 @@ case 'ticket':
     $cats  = categories($tid);
     $who   = ['customer' => 'العميل', 'ai' => 'المساعد الذكي', 'agent' => 'الدعم الفني', 'note' => 'ملاحظة داخلية'];
     $claimBtn = $staff && !$t['assigned_to']
-        ? '<form method="post" action="?p=ticket&amp;id=' . $id . '" class="inline-actions">' . csrf_field() . '<input type="hidden" name="do" value="claim"><button type="submit" class="btn-outline">✓ استلام التذكرة</button></form>'
+        ? '<form method="post" action="?p=ticket&amp;id=' . $id . '" class="inline-actions">' . csrf_field() . '<input type="hidden" name="do" value="claim"><button type="submit" class="btn-outline btn-sm">✓ استلام التذكرة</button></form>'
         : '';
 
     $html = '<div class="card ticket-meta">'
@@ -660,7 +671,7 @@ case 'ticket':
         . ($staff ? '<div><span>العميل:</span> <strong>' . e($t['customer_name']) . '</strong> <small>(' . e($t['customer_email']) . ')</small></div>' : '')
         . ($staff ? '<div><span>الموظف المكلّف:</span> ' . e($t['agent_name'] ?: 'غير معيّن') . '</div>' : '')
         . '<div><span>آخر تحديث:</span> <small>' . e($t['updated_at']) . ' UTC</small></div>'
-        . '<div class="inline-actions">' . $claimBtn . '<a class="btn-outline" href="?p=ticket&amp;id=' . $id . '">↻ تحديث</a></div>'
+        . '<div class="inline-actions">' . $claimBtn . '<a class="btn-outline btn-sm" href="?p=ticket&amp;id=' . $id . '">↻ تحديث</a></div>'
         . '</div>';
 
     $files = ticket_files($id);
@@ -798,9 +809,9 @@ case 'ticket':
     }
     if ($u['role'] === 'admin') {
         $html .= '<div class="card">'
-            . delete_box("?p=ticket&id=$id", 'delete_ticket', 'حذف هذه التذكرة', 'أحذف التذكرة ورسائلها ومرفقاتها نهائياً')
+            . delete_box("?p=ticket&id=$id", 'delete_ticket', '🗑 حذف هذه التذكرة', 'أحذف التذكرة ورسائلها ومرفقاتها نهائياً')
             . (row("SELECT id FROM users WHERE id = ? AND tenant_id = ? AND role = 'customer'", [$t['user_id'], $tid])
-                ? delete_box("?p=ticket&id=$id", 'delete_customer', 'حذف هذا العميل', 'أحذف العميل وكل تذاكره نهائياً')
+                ? delete_box("?p=ticket&id=$id", 'delete_customer', '🗑 حذف هذا العميل وكل تذاكره', 'أحذف العميل وكل تذاكره نهائياً')
                 : '')
             . '</div>';
     }
@@ -890,18 +901,20 @@ case 'dashboard':
     $aiRate = $totalTickets > 0 ? round(($noHuman / $totalTickets) * 100) . '%' : '—';
 
     $cards = [
-        'إجمالي التذاكر'         => $totalTickets,
-        'مفتوحة'                 => $n("tickets WHERE tenant_id = ? AND status = 'open'", [$tid]),
-        'بانتظار المختصين'       => $n("tickets WHERE tenant_id = ? AND status = 'escalated'", [$tid]),
-        'محلولة ومغلقة'          => $n("tickets WHERE tenant_id = ? AND status IN ('resolved','closed')", [$tid]),
-        'نسبة الاكتفاء بالذكاء'  => $aiRate,
-        'متوسط تقييم العملاء'     => ($avg = row('SELECT AVG(rating) a FROM tickets WHERE tenant_id = ? AND rating > 0', [$tid])['a']) ? round((float)$avg, 1) . ' / 5' : '—',
-        'العملاء المسجلون'       => $n("users WHERE tenant_id = ? AND role = 'customer' AND is_guest = 0", [$tid]),
-        'الموظفون'               => $n("users WHERE tenant_id = ? AND role <> 'customer'", [$tid]),
-        'ردود الذكاء / الموظفين' => $n("messages m JOIN tickets t ON t.id = m.ticket_id WHERE t.tenant_id = ? AND m.kind = 'ai'", [$tid]) . ' / ' . $n("messages m JOIN tickets t ON t.id = m.ticket_id WHERE t.tenant_id = ? AND m.kind = 'agent'", [$tid]),
+        ['إجمالي التذاكر',        $totalTickets, '?p=tickets'],
+        ['مفتوحة',                $n("tickets WHERE tenant_id = ? AND status = 'open'", [$tid]), '?p=tickets&status=open'],
+        ['بانتظار المختصين',      $n("tickets WHERE tenant_id = ? AND status = 'escalated'", [$tid]), '?p=tickets&status=escalated'],
+        ['محلولة ومغلقة',         $n("tickets WHERE tenant_id = ? AND status IN ('resolved','closed')", [$tid]), '?p=tickets&status=resolved'],
+        ['نسبة الاكتفاء بالذكاء', $aiRate, '?p=ai'],
+        ['متوسط تقييم العملاء',    ($avg = row('SELECT AVG(rating) a FROM tickets WHERE tenant_id = ? AND rating > 0', [$tid])['a']) ? round((float)$avg, 1) . ' / 5' : '—', '?p=tickets'],
+        ['العملاء المسجلون',      $n("users WHERE tenant_id = ? AND role = 'customer' AND is_guest = 0", [$tid]), '?p=users&tab=customers'],
+        ['المدراء / الموظفون',    $n("users WHERE tenant_id = ? AND role = 'admin'", [$tid]) . ' / ' . $n("users WHERE tenant_id = ? AND role = 'agent'", [$tid]), '?p=users&tab=agents'],
+        ['ردود الذكاء / الموظفين', $n("messages m JOIN tickets t ON t.id = m.ticket_id WHERE t.tenant_id = ? AND m.kind = 'ai'", [$tid]) . ' / ' . $n("messages m JOIN tickets t ON t.id = m.ticket_id WHERE t.tenant_id = ? AND m.kind = 'agent'", [$tid]), '?p=tickets'],
     ];
     $h = '';
-    foreach ($cards as $l => $v) $h .= "<div class=\"card stat\"><b>" . e((string)$v) . "</b><span>$l</span></div>";
+    foreach ($cards as [$l, $v, $href]) {
+        $h .= '<a class="card stat stat-link" href="' . e($href) . '"><b>' . e((string)$v) . '</b><span>' . e($l) . '</span></a>';
+    }
 
     $escRows = rows(
         "SELECT t.id, t.subject, t.priority, t.updated_at, u.name FROM tickets t JOIN users u ON u.id = t.user_id WHERE t.tenant_id = ? AND t.status = 'escalated' ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, t.updated_at DESC LIMIT 8",
@@ -1007,7 +1020,13 @@ case 'ai':
             set_setting('ai_mode', input('ai_mode', 20) === 'diagnostic' ? 'diagnostic' : 'full');
             set_tsetting('ai_prompt_extra', input('prompt_extra', 2000), $tid);
             set_setting('ai_gate', in_array(input('ai_gate', 10), ['advise', 'strict', 'off'], true) ? input('ai_gate', 10) : 'advise');
-            flash('تم حفظ إعدادات الذكاء الاصطناعي والبحث الدلالي.');
+            $dLim = input('daily_limit', 10);
+            $uLim = input('user_limit', 10);
+            $sLim = input('staff_limit', 10);
+            set_setting('ai_daily_limit', $dLim !== '' ? (string)max(10, (int)$dLim) : '');
+            set_setting('ai_user_limit', $uLim !== '' ? (string)max(1, (int)$uLim) : '');
+            set_setting('ai_staff_limit', $sLim !== '' ? (string)max(0, (int)$sLim) : '');
+            flash('تم حفظ إعدادات الذكاء الاصطناعي والبحث الدلالي والحدود اليومية.');
         } elseif ($fetchErrors) {
             flash('حُفظت المفاتيح، وتعذر الجلب من: ' . implode(' | ', $fetchErrors), 'error');
         } else {
@@ -1037,6 +1056,7 @@ case 'ai':
     $curMode  = ai_mode();
     $modeOpts = '<option value="full"' . ($curMode === 'full' ? ' selected' : '') . '>الوضع القيادي الشامل — الرد، التشخيص، إصلاح الأعطال، وخدمة العملاء</option>'
         . '<option value="diagnostic"' . ($curMode === 'diagnostic' ? ' selected' : '') . '>وضع التشخيص فقط — جمع البيانات والتصعيد دون تقديم حلول للعميل</option>';
+    $curLim = ai_limits();
 
     $inner = $h
         . '<div class="row-3">'
@@ -1044,6 +1064,11 @@ case 'ai':
         . '<label><span>نموذج البحث الدلالي في المعرفة (Embeddings)</span><select name="embed_model">' . options(EMBED_MODELS, setting('ai_embed_model')) . '</select></label>'
         . '<label><span>وضع صلاحية المساعد الذكي</span><select name="ai_mode">' . $modeOpts . '</select></label>'
         . '<label><span>مراجعة ردود الفريق قبل الإرسال</span><select name="ai_gate">' . options(['advise' => 'إلزامية مع إمكانية التجاوز', 'strict' => 'صارمة (التجاوز للمدير فقط)', 'off' => 'معطلة'], ai_gate_mode()) . '</select></label>'
+        . '</div>'
+        . '<div class="row-3">'
+        . field('السقف اليومي العام لاستدعاءات الذكاء (الحد الأدنى 10)', 'daily_limit', 'number', (string)$curLim['daily'], false)
+        . field('الحد اليومي لكل عميل', 'user_limit', 'number', (string)$curLim['user'], false)
+        . field('الحد اليومي لكل موظف (0 = بلا حد خاص)', 'staff_limit', 'number', (string)$curLim['staff'], false)
         . '</div>'
         . field('إرشادات إضافية لقائد الدعم الذكي لهذه الشركة', 'prompt_extra', 'textarea', tsetting('ai_prompt_extra', $tid) ?: setting('ai_prompt_extra'), false)
         . '<div class="form-actions">'
@@ -1308,11 +1333,11 @@ case 'updates':
 
     $backups = list_backups();
     $bRows = array_map(function ($b) {
-        $dl = '<a class="btn-outline" href="?p=backup_dl&amp;file=' . rawurlencode($b['name']) . '">تنزيل</a>';
+        $dl = '<a class="btn-outline btn-sm" href="?p=backup_dl&amp;file=' . rawurlencode($b['name']) . '">تنزيل</a>';
         $rs = '<form method="post" action="?p=updates" class="inline-actions">' . csrf_field()
             . '<input type="hidden" name="file" value="' . e($b['name']) . '">'
-            . '<button name="do" value="backup_restore" class="btn-outline">استرجاع</button>'
-            . '<button name="do" value="backup_delete" class="btn-danger">حذف</button></form>';
+            . '<button name="do" value="backup_restore" class="btn-outline btn-sm">استرجاع</button>'
+            . '<button name="do" value="backup_delete" class="btn-danger btn-sm">حذف</button></form>';
         return [
             '<code class="inline-code">' . e($b['name']) . '</code>',
             number_format($b['size'] / 1024, 1) . ' KB',
@@ -1436,7 +1461,7 @@ case 'api':
             e($k['name']),
             e($k['created_at']),
             $k['active']
-                ? '<form method="post" action="?p=api&amp;id=' . (int)$k['id'] . '">' . csrf_field() . '<input type="hidden" name="do" value="revoke"><button class="btn-danger">إلغاء</button></form>'
+                ? '<form method="post" action="?p=api&amp;id=' . (int)$k['id'] . '">' . csrf_field() . '<input type="hidden" name="do" value="revoke"><button class="btn-danger btn-sm">إلغاء</button></form>'
                 : '<span class="muted">ملغى</span>',
         ],
         rows('SELECT * FROM api_keys WHERE tenant_id = ? ORDER BY id DESC', [$tid])
@@ -1479,12 +1504,12 @@ case 'jobs':
     $jobs = rows('SELECT * FROM jobs WHERE tenant_id = ? ORDER BY id DESC LIMIT 100', [$tid]);
     $rowsHtml = array_map(function ($j) {
         $btns = '<form method="post" action="?p=jobs&amp;id=' . (int)$j['id'] . '" class="inline-actions">' . csrf_field()
-            . ($j['status'] === 'failed' ? '<button name="do" value="retry">إعادة</button> ' : '')
-            . '<button name="do" value="delete" class="btn-danger">حذف</button></form>';
+            . ($j['status'] === 'failed' ? '<button name="do" value="retry" class="btn-outline btn-sm">↻ إعادة</button>' : '')
+            . '<button name="do" value="delete" class="btn-danger btn-sm">🗑 حذف</button></form>';
         return [(int)$j['id'], e($j['type']), e($j['status']), (int)$j['attempts'], e((string)($j['error'] ?? '—')), $btns];
     }, $jobs);
-    $bulk = '<div class="card inline-actions"><form method="post" action="?p=jobs">' . csrf_field()
-        . '<button name="do" value="retry_all">إعادة كل المهام الفاشلة</button> '
+    $bulk = '<div class="card inline-actions"><form method="post" action="?p=jobs" class="inline-actions">' . csrf_field()
+        . '<button name="do" value="retry_all">إعادة كل المهام الفاشلة</button>'
         . '<button name="do" value="clear_failed" class="btn-danger">مسح الفاشلة</button></form></div>';
     render('مهام الخلفية', $bulk . table(['#', 'النوع', 'الحالة', 'المحاولات', 'الخطأ', 'إجراء'], $rowsHtml, 'الطابور فارغ حالياً.'));
     break;
@@ -1525,7 +1550,8 @@ case 'kb':
             ($x['published'] ? '<span class="badge badge-ok">منشور</span>' : '<span class="badge">مسودة</span>')
                 . ($x['staff_only'] ? ' <span class="badge badge-prio-high">للموظفين</span>' : '')
                 . (!empty($x['embedding']) ? ' <span class="badge">دلالي</span>' : ''),
-            '<form method="post" action="?p=kb&amp;id=' . (int)$x['id'] . '">' . csrf_field() . '<input type="hidden" name="do" value="delete"><button class="btn-danger">حذف</button></form>',
+            '<div class="inline-actions"><a class="btn-outline btn-sm" href="?p=kb&amp;id=' . (int)$x['id'] . '">✎ تعديل</a>'
+            . '<form method="post" action="?p=kb&amp;id=' . (int)$x['id'] . '">' . csrf_field() . '<input type="hidden" name="do" value="delete"><button class="btn-danger btn-sm">🗑 حذف</button></form></div>',
         ],
         rows('SELECT id, title, published, staff_only, embedding FROM articles WHERE tenant_id = ? ORDER BY id DESC', [$tid])
     );
@@ -1539,7 +1565,7 @@ case 'kb':
             . '<label class="inline"><input type="checkbox" name="staff_only" value="1"' . (!empty($a['staff_only']) ? ' checked' : '') . '> للموظفين فقط (لا يراه العملاء ولا مساعد العميل)</label>',
             $a ? 'تحديث المقال' : 'إضافة مقال'
         )
-        . table(['العنوان', 'الحالة', ''], $rowsHtml, 'لا توجد مقالات في قاعدة المعرفة بعد.')
+        . table(['العنوان', 'الحالة', 'إجراءات'], $rowsHtml, 'لا توجد مقالات في قاعدة المعرفة بعد.')
     );
     break;
 
@@ -1577,7 +1603,7 @@ case 'actions':
             e($a['url']),
             $a['needs_confirm'] ? 'نعم' : 'لا',
             $a['enabled'] ? '<span class="badge badge-ok">مفعّل</span>' : '<span class="badge">معطّل</span>',
-            '<form method="post" action="?p=actions&amp;id=' . (int)$a['id'] . '">' . csrf_field() . '<input type="hidden" name="do" value="toggle"><button class="btn-outline">' . ($a['enabled'] ? 'تعطيل' : 'تفعيل') . '</button></form>',
+            '<form method="post" action="?p=actions&amp;id=' . (int)$a['id'] . '">' . csrf_field() . '<input type="hidden" name="do" value="toggle"><button class="btn-outline btn-sm">' . ($a['enabled'] ? '⏸ تعطيل' : '▶ تفعيل') . '</button></form>',
         ],
         rows('SELECT * FROM actions WHERE tenant_id = ? ORDER BY id DESC', [$tid])
     );
@@ -1594,114 +1620,16 @@ case 'actions':
             . '<label class="inline"><input type="checkbox" name="needs_confirm" value="1" checked> يتطلب تأكيد العميل قبل التنفيذ (موصى به)</label>',
             'حفظ الإجراء'
         )
-        . table(['الاسم', 'الرابط', 'تأكيد العميل', 'الحالة', ''], $list, 'لم تُضف إجراءات بعد.')
+        . table(['الاسم', 'الرابط', 'تأكيد العميل', 'الحالة', 'إجراء'], $list, 'لم تُضف إجراءات بعد.')
     );
     break;
 
 case 'users':
-    $me = require_role('admin');
-    if ($post) {
-        if (input('do', 10) === 'delete') {
-            if (input('sure', 1) === '1' && delete_customer($id)) {
-                audit('user.delete', (string)$id);
-                flash('تم حذف العميل وكل تذاكره.');
-            }
-        } elseif (input('do', 10) === 'toggle') {
-            if ($id !== (int)$me['id']) {
-                q('UPDATE users SET active = 1 - active WHERE id = ? AND tenant_id = ?' . (is_super_admin($me) ? '' : ' AND is_super = 0'), [$id, $tid]);
-                audit('user.toggle', (string)$id);
-            }
-        } else {
-            $email = mb_strtolower(input('email', 190));
-            $pw    = (string)($_POST['password'] ?? '');
-            $role  = input('role', 10);
-            $name  = input('name', 100);
-            $send  = input('send', 1) === '1';
-            if ($pw === '' && $send) $pw = bin2hex(random_bytes(24));
-            if ($name === '' || password_problem($pw) || !filter_var($email, FILTER_VALIDATE_EMAIL) || !in_array($role, ['customer', 'agent', 'admin'], true) || row('SELECT id FROM users WHERE tenant_id = ? AND LOWER(email) = ?', [$tid, $email])) {
-                flash('بيانات غير صالحة أو البريد مستخدم مسبقاً في هذه الشركة.', 'error');
-            } else {
-                $now = now();
-                q("INSERT INTO users (tenant_id, name, email, password_hash, role, verified, privacy_accepted_at, created_at) VALUES (?,?,?,?,?,1,?,?)", [$tid, $name, $email, hash_password($pw), $role, $now, $now]);
-                audit('user.create', "$email $role");
-                if ($send) send_invite(row('SELECT * FROM users WHERE tenant_id = ? AND LOWER(email) = ?', [$tid, $email]));
-                flash($send ? 'تمت إضافة المستخدم وأُرسلت رسالة الحساب إلى بريده.' : 'تمت إضافة المستخدم.');
-            }
-        }
-        redirect('?p=users');
-    }
-    $list = array_map(
-        fn($x) => [
-            e($x['name']),
-            e($x['email']),
-            e($x['role']),
-            $x['totp_enc'] ? 'مفعّلة ✔' : '—',
-            $x['active'] ? '<span class="badge badge-ok">نشط</span>' : '<span class="badge badge-err">معطّل</span>',
-            '<a class="btn-outline" href="?p=user&amp;id=' . (int)$x['id'] . '">تعديل</a> ' . ((int)$x['id'] !== (int)$me['id']
-                ? '<form method="post" action="?p=users&amp;id=' . (int)$x['id'] . '">' . csrf_field() . '<input type="hidden" name="do" value="toggle"><button class="btn-outline">' . ($x['active'] ? 'تعطيل' : 'تفعيل') . '</button></form>'
-                  . ($x['role'] === 'customer' ? delete_box('?p=users&id=' . (int)$x['id'], 'delete', 'حذف', 'أحذف العميل وكل تذاكره نهائياً') : '')
-                : ''),
-        ],
-        rows('SELECT * FROM users WHERE tenant_id = ? AND is_guest = 0 ORDER BY id DESC LIMIT 500', [$tid])
-    );
-    render(
-        'الموظفون والعملاء',
-        form(
-            '?p=users',
-            field('الاسم', 'name')
-            . field('البريد الإلكتروني', 'email', 'email')
-            . field('كلمة المرور (اتركها فارغة ليعيّنها بنفسه)', 'password', 'password', '', false)
-            . '<label><span>الدور</span><select name="role"><option value="customer">عميل</option><option value="agent">موظف دعم</option><option value="admin">مدير</option></select></label>'
-            . '<label class="inline"><input type="checkbox" name="send" value="1" checked> أرسل بيانات الدخول إلى بريده</label>',
-            'إضافة مستخدم'
-        )
-        . table(['الاسم', 'البريد', 'الدور', '2FA', 'الحالة', ''], $list)
-    );
+    users_page($post);
     break;
 
 case 'user':
-    $me = require_role('admin');
-    $x  = row('SELECT * FROM users WHERE id = ? AND tenant_id = ? AND is_guest = 0', [$id, $tid]);
-    if (!$x) abort(404, 'المستخدم غير موجود.');
-    if (!empty($x['is_super']) && !is_super_admin($me)) abort(403, 'لا يمكن تعديل حساب المدير الأعلى.');
-    $self  = (int)$x['id'] === (int)$me['id'];
-    $staff = $x['role'] !== 'customer';
-    if ($post) {
-        $name  = input('name', 100);
-        $email = mb_strtolower(input('email', 190));
-        $pw    = (string)($_POST['password'] ?? '');
-        $role  = $staff && !$self && in_array(input('role', 10), ['agent', 'admin'], true) ? input('role', 10) : $x['role'];
-        $err = null;
-        if (!rate_limit('user-edit:' . $me['id'], 20, 900) || !password_verify((string)($_POST['current'] ?? ''), $me['password_hash'])) $err = 'كلمة مرورك الحالية غير صحيحة.';
-        elseif ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) $err = 'أدخل اسماً وبريداً صالحين.';
-        elseif (row('SELECT id FROM users WHERE tenant_id = ? AND LOWER(email) = ? AND id <> ?', [$tid, $email, $id])) $err = 'البريد مستخدم لحساب آخر.';
-        elseif ($pw !== '') $err = password_problem($pw);
-        if ($err) {
-            flash($err, 'error');
-            redirect("?p=user&id=$id");
-        }
-        q('UPDATE users SET name = ?, email = ?, role = ? WHERE id = ? AND tenant_id = ?', [$name, $email, $role, $id, $tid]);
-        if ($pw !== '') q('UPDATE users SET password_hash = ?, verified = 1 WHERE id = ? AND tenant_id = ?', [hash_password($pw), $id, $tid]);
-        if (!$self && input('reset_2fa', 1) === '1') q('UPDATE users SET totp_enc = NULL, totp_last = 0 WHERE id = ? AND tenant_id = ?', [$id, $tid]);
-        if ($pw !== '' || $email !== $x['email']) q('DELETE FROM tokens WHERE user_id = ?', [$id]);
-        if ($self && $pw !== '') login_session(row('SELECT * FROM users WHERE id = ?', [$id]));
-        audit('user.edit', "$id $email $role" . ($pw !== '' ? ' password' : ''));
-        flash('تم حفظ بيانات المستخدم.');
-        redirect('?p=users');
-    }
-    render(
-        'تعديل: ' . $x['name'],
-        form(
-            "?p=user&id=$id",
-            field('الاسم', 'name', 'text', (string)$x['name'])
-            . field('البريد الإلكتروني', 'email', 'email', (string)$x['email'])
-            . field('كلمة مرور جديدة (اتركها فارغة للإبقاء على الحالية)', 'password', 'password', '', false)
-            . ($staff && !$self ? '<label><span>الدور</span><select name="role">' . options(['agent' => 'موظف دعم', 'admin' => 'مدير'], $x['role']) . '</select></label>' : '')
-            . (!$self && $x['totp_enc'] ? '<label class="inline"><input type="checkbox" name="reset_2fa" value="1"> إلغاء المصادقة الثنائية (عند فقد الجوال)</label>' : '')
-            . field('كلمة مرورك أنت (للتأكيد)', 'current', 'password'),
-            'حفظ التعديلات'
-        ) . '<p><a class="btn-outline" href="?p=users">رجوع</a></p>'
-    );
+    user_edit_page($id, $post);
     break;
 
 case 'account':
@@ -1805,11 +1733,11 @@ case 'account':
 
     if ($u['role'] === 'customer') {
         $html .= '<div class="card">'
-            . '<details class="delete-box"><summary>حذف حسابي وجميع بياناتي نهائياً (الحق في المحو)</summary>'
-            . '<form method="post" action="?p=account">' . csrf_field() . '<input type="hidden" name="do" value="erase_account">'
+            . '<details class="delete-box"><summary class="btn-sm btn-danger-outline">حذف حسابي وجميع بياناتي نهائياً (الحق في المحو)</summary>'
+            . '<div class="delete-confirm"><form method="post" action="?p=account">' . csrf_field() . '<input type="hidden" name="do" value="erase_account">'
             . field('كلمة المرور الحالية للتأكيد', 'current', 'password')
             . '<label class="inline"><input type="checkbox" name="sure" value="1" required> أؤكد حذف حسابي وكل تذاكري ومرفقاتي نهائياً</label>'
-            . '<button type="submit" class="btn-danger">تأكيد الحذف النهائي</button></form></details></div>';
+            . '<button type="submit" class="btn-danger btn-sm">تأكيد الحذف النهائي</button></form></div></details></div>';
     }
 
     render('إعدادات حسابي والخصوصية', $html);
@@ -1818,9 +1746,9 @@ case 'account':
 case 'audit':
     require_role('admin');
     $qAct = input('act', 40, $_GET);
-    $sql  = $qAct !== ''
-        ? 'SELECT * FROM audit_log WHERE tenant_id = ? AND action LIKE ? ORDER BY id DESC LIMIT 300'
-        : 'SELECT * FROM audit_log WHERE tenant_id = ? ORDER BY id DESC LIMIT 300';
+    $sql  = 'SELECT a.*, u.name AS actor_name FROM audit_log a LEFT JOIN users u ON u.id = a.user_id WHERE a.tenant_id = ?'
+        . ($qAct !== '' ? ' AND a.action LIKE ?' : '')
+        . ' ORDER BY a.id DESC LIMIT 300';
     $logs = $qAct !== '' ? rows($sql, [$tid, '%' . $qAct . '%']) : rows($sql, [$tid]);
     $filter = '<form method="get" action="index.php" class="card filter-bar"><input type="hidden" name="p" value="audit">'
         . '<input type="search" name="act" value="' . e($qAct) . '" placeholder="تصفية حسب الحدث (مثل login أو reset أو malware)…">'
@@ -1831,7 +1759,12 @@ case 'audit':
         'سجل التدقيق الأمني',
         $filter . table(
             ['الوقت (UTC)', 'المستخدم', 'الحدث', 'التفاصيل', 'IP'],
-            array_map(fn($a) => [e($a['created_at']), e($a['user_id'] ?? '—'), e($a['action']), e($a['detail']), e($a['ip'])], $logs)
+            array_map(function ($a) {
+                $actor = $a['user_id']
+                    ? ($a['actor_name'] ? e($a['actor_name']) . ' <small class="muted">(#' . (int)$a['user_id'] . ')</small>' : '#' . (int)$a['user_id'])
+                    : '—';
+                return [e($a['created_at']), $actor, '<code class="inline-code">' . e($a['action']) . '</code>', e($a['detail']), e($a['ip'])];
+            }, $logs)
         )
     );
     break;

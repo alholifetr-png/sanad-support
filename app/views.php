@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : views.php
  *  Description : القوالب والعناصر المرئية وتخطيط اللوحة والواجهة
- *  Version     : 3.0.7
+ *  Version     : 3.0.8
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -22,6 +22,26 @@ function badge(string $group, string $code, string $label): string
     return "<span class=\"badge badge-$group-$c\">" . e($label) . '</span>';
 }
 
+function role_label(string $role, bool $isSuper = false): string
+{
+    if ($role === 'admin') {
+        return $isSuper ? 'المدير الأعلى' : 'مدير';
+    }
+    return match ($role) {
+        'agent'    => 'موظف دعم',
+        'customer' => 'عميل',
+        default    => $role,
+    };
+}
+
+function role_badge(array $u): string
+{
+    $role    = (string)($u['role'] ?? 'customer');
+    $isSuper = !empty($u['is_super']);
+    $code    = ($role === 'admin' && $isSuper) ? 'super' : $role;
+    return badge('role', $code, role_label($role, $isSuper));
+}
+
 function render(string $title, string $body, string $subtitle = ''): void
 {
     $u       = function_exists('user') && isset($_SESSION) ? user() : null;
@@ -34,39 +54,6 @@ function render(string $title, string $body, string $subtitle = ''): void
 
     $nav = '';
     if ($u) {
-        $links = ($u['role'] === 'admin' ? ['dashboard' => 'لوحة التحكم'] : [])
-            + [
-                'tickets' => 'التذاكر والردود',
-                'help'    => 'مركز المساعدة',
-                'privacy' => 'سياسة الخصوصية',
-            ];
-        if ($u['role'] === 'admin') {
-            $links += [
-                'model'    => 'نموذج المساعد',
-                'kb'       => 'قاعدة المعرفة',
-                'actions'  => 'إجراءات المساعد',
-                'setup'    => 'الأقسام والأمان',
-                'branding' => 'الهوية والتخصيص',
-                'users'    => 'الموظفون والعملاء',
-                'ai'       => 'نماذج الذكاء',
-                'mail'     => 'إعدادات البريد',
-                'api'      => 'API والودجت',
-                'jobs'     => 'مهام الخلفية',
-                'security' => 'التدقيق الأمني',
-                'updates'  => 'التحديثات والنسخ',
-                'license'  => 'الترخيص',
-                'audit'    => 'سجل التدقيق',
-            ];
-            if (is_super_admin($u)) {
-                $links = ['tenants' => 'الشركات (Multi-Tenant)'] + $links;
-            } else {
-                unset($links['updates'], $links['license']);
-            }
-        } elseif ($u['role'] === 'agent') {
-            $links += ['model' => 'نموذج المساعد', 'kb' => 'قاعدة المعرفة'];
-        }
-        $links += ['account' => 'حسابي'];
-
         $escCount  = 0;
         $failCount = 0;
         if ($u['role'] !== 'customer') {
@@ -76,13 +63,68 @@ function render(string $title, string $body, string $subtitle = ''): void
             $failCount = (int)row("SELECT COUNT(*) n FROM jobs WHERE tenant_id = ? AND status = 'failed'", [$tid])['n'];
         }
 
-        foreach ($links as $p => $l) {
-            $cls = ($cur === $p || ($cur === 'ticket' && $p === 'tickets')) ? ' class="active"' : '';
+        $renderLink = function (string $p, string $l) use ($cur, $escCount, $failCount): string {
+            $isActive = ($cur === $p || ($cur === 'ticket' && $p === 'tickets') || ($cur === 'user' && $p === 'users'));
+            $cls = $isActive ? ' class="active"' : '';
             $cnt = '';
             if ($p === 'tickets' && $escCount > 0) $cnt = " <span class=\"nav-count\">$escCount</span>";
             if ($p === 'jobs' && $failCount > 0) $cnt = " <span class=\"nav-count nav-warn\">$failCount</span>";
-            $nav .= "<a href=\"?p=$p\"$cls><span>$l</span>$cnt</a>";
+            return "<a href=\"?p=$p\"$cls><span>$l</span>$cnt</a>";
+        };
+
+        if ($u['role'] === 'admin') {
+            $groups = [
+                'العمليات والدعم' => (is_super_admin($u) ? ['tenants' => 'الشركات (Multi-Tenant)'] : []) + [
+                    'dashboard' => 'لوحة التحكم',
+                    'tickets'   => 'التذاكر والردود',
+                    'help'      => 'مركز المساعدة',
+                ],
+                'الفريق والعملاء والهوية' => [
+                    'users'    => 'الموظفون والعملاء',
+                    'kb'       => 'قاعدة المعرفة',
+                    'branding' => 'الهوية والتخصيص',
+                    'setup'    => 'الأقسام والأمان',
+                ],
+                'الذكاء والتكامل' => [
+                    'ai'      => 'نماذج الذكاء',
+                    'model'   => 'نموذج المساعد',
+                    'actions' => 'إجراءات المساعد',
+                    'mail'    => 'إعدادات البريد',
+                    'api'     => 'API والودجت',
+                ],
+                'النظام والأمان' => [
+                    'jobs'     => 'مهام الخلفية',
+                    'security' => 'التدقيق الأمني',
+                    'audit'    => 'سجل التدقيق',
+                ] + (is_super_admin($u) ? [
+                    'updates' => 'التحديثات والنسخ',
+                    'license' => 'الترخيص',
+                ] : []) + [
+                    'privacy' => 'سياسة الخصوصية',
+                    'account' => 'حسابي',
+                ],
+            ];
+            foreach ($groups as $gTitle => $gLinks) {
+                $nav .= '<div class="nav-group">' . e($gTitle) . '</div>';
+                foreach ($gLinks as $p => $l) {
+                    $nav .= $renderLink($p, $l);
+                }
+            }
+        } else {
+            $links = [
+                'tickets' => 'التذاكر والردود',
+                'help'    => 'مركز المساعدة',
+                'privacy' => 'سياسة الخصوصية',
+            ];
+            if ($u['role'] === 'agent') {
+                $links += ['model' => 'نموذج المساعد', 'kb' => 'قاعدة المعرفة'];
+            }
+            $links += ['account' => 'حسابي'];
+            foreach ($links as $p => $l) {
+                $nav .= $renderLink($p, $l);
+            }
         }
+
         if ($siteUrl !== '') {
             $nav .= '<a class="nav-ext" href="' . e($siteUrl) . '" target="_blank" rel="noopener noreferrer"><span>' . e($siteNm !== '' ? $siteNm : 'الموقع الرئيسي') . ' ↗</span></a>';
         }
@@ -209,10 +251,13 @@ function pager(int $page, int $totalPages, string $baseQuery): string
     return '<div class="pager">' . implode('', $links) . '</div>';
 }
 
-function delete_box(string $action, string $do, string $label, string $warning): string
+function delete_box(string $action, string $do, string $label, string $warning, bool $inline = false): string
 {
-    return '<details class="delete-box"><summary>' . e($label) . '</summary>'
-        . '<form method="post" action="' . e($action) . '">' . csrf_field() . '<input type="hidden" name="do" value="' . e($do) . '">'
+    $cls     = $inline ? 'delete-box delete-inline' : 'delete-box';
+    $sumCls  = $inline ? 'btn-sm btn-danger-outline' : 'btn-sm btn-danger-outline';
+    return '<details class="' . $cls . '"><summary class="' . $sumCls . '">' . e($label) . '</summary>'
+        . '<div class="delete-confirm"><form method="post" action="' . e($action) . '">' . csrf_field()
+        . '<input type="hidden" name="do" value="' . e($do) . '">'
         . '<label class="inline"><input type="checkbox" name="sure" value="1" required> ' . e($warning) . '</label>'
-        . '<button type="submit" class="btn-danger">تأكيد الحذف</button></form></details>';
+        . '<button type="submit" class="btn-danger btn-sm">تأكيد الحذف</button></form></div></details>';
 }

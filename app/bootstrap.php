@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : bootstrap.php
  *  Description : نقطة تحميل وحدات النظام وحماية المجلدات الداخلية
- *  Version     : 3.0.7
+ *  Version     : 3.0.8
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -25,6 +25,7 @@ foreach ([
     'mail',
     'queue',
     'auth',
+    'users',
     'files',
     'providers',
     'ai',

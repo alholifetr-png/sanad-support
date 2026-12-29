@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : privacy.php
  *  Description : الخصوصية، تنقيح البيانات الشخصية (PII Redaction)، والاحتفاظ
- *  Version     : 3.0.7
+ *  Version     : 3.0.8
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
