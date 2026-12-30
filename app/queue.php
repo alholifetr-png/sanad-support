@@ -52,6 +52,8 @@ function run_job(array $job): void
                 isset($decoded[3]) ? (string)$decoded[3] : null,
                 $tid
             );
+        } elseif ($job['type'] === 'push') {
+            mobile_push_send($p, $tid);
         } elseif ($job['type'] === 'tg') {
             telegram_send((string)$p['text'], $tid);
         } elseif ($job['type'] === 'ai') {
@@ -79,7 +81,7 @@ function run_job(array $job): void
     }
 }
 
-function work_one(array $types = ['mail', 'tg', 'ai']): bool
+function work_one(array $types = ['mail', 'tg', 'ai', 'push']): bool
 {
     if (in_array('ai', $types, true) && !license_valid()) {
         $types = array_values(array_diff($types, ['ai']));
@@ -97,6 +99,7 @@ function flush_inline(): void
     elseif (function_exists('litespeed_finish_request')) litespeed_finish_request();
     ignore_user_abort(true);
     @set_time_limit(60);
-    try { for ($i = 0; $i < 10 && work_one(['mail', 'tg']); $i++); }
+    try { mobile_sla_scan(); } catch (Throwable $ex) { error_log('sla: ' . $ex->getMessage()); }
+    try { for ($i = 0; $i < 10 && work_one(['mail', 'tg', 'push']); $i++); }
     catch (Throwable $ex) { error_log('queue: ' . $ex->getMessage()); }
 }

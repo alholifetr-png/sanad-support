@@ -26,6 +26,7 @@ if (function_exists('pcntl_signal')) {
     pcntl_signal(SIGTERM, function () use (&$stop) { $stop = true; });
 }
 while (!$stop && time() < $until) {
+    mobile_sla_scan();
     if (work_one()) continue;
     if ($once) break;
     sleep(1);

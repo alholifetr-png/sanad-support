@@ -625,6 +625,7 @@ case 'ticket':
             $cat = (int)input('category', 10);
             q('UPDATE tickets SET category_id = ? WHERE id = ?', [isset(categories($tid)[$cat]) ? $cat : 0, $id]);
             audit('ticket.update', "#$id status=$s prio=$pr assign=" . ($validAgent ?? 'none'));
+            if ($validAgent && $validAgent !== (int)$t['assigned_to'] && $validAgent !== (int)$u['id']) mobile_push_ticket($id, 'عُيّنت لك', $validAgent);
             flash('تم تحديث بيانات التذكرة.');
         } elseif ($do === 'close' && !$staff && $t['status'] !== 'closed') {
             q("UPDATE tickets SET status = 'closed', updated_at = ? WHERE id = ?", [now(), $id]);
@@ -850,6 +851,10 @@ case 'assistant':
     chat_add((int)$u['id'], 'user', $msg);
     chat_add((int)$u['id'], 'assistant', $reply);
     echo json_encode(['reply' => $reply], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    break;
+
+case 'mobile':
+    mobile_page($post);
     break;
 
 case 'setup':

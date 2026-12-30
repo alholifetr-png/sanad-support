@@ -13,7 +13,7 @@
  */
 declare(strict_types=1);
 
-const APP_VERSION = '3.0.8';
+const APP_VERSION = '3.1.0';
 const APP_PRODUCT = 'Sanad | سَنَد';
 const APP_VENDOR  = 'alrase.site';
 const APP_AUTHOR  = 'خضر الحليفي';

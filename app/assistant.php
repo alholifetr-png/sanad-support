@@ -249,6 +249,7 @@ function assistant_reply(array $u, array $history): string
                     } else {
                         q('UPDATE tickets SET assigned_to = ?, updated_at = ? WHERE id = ?', [(int)$ag['id'], now(), $id]);
                         audit('ai.assign', "ticket $id to {$ag['id']}", (int)$u['id'], $tid);
+                        if ((int)$ag['id'] !== (int)$u['id']) mobile_push_ticket($id, 'عُيّنت لك', (int)$ag['id']);
                         $out = "تم إسناد التذكرة #$id إلى {$ag['name']}.";
                     }
                 } else {

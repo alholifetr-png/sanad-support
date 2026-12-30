@@ -91,6 +91,7 @@ function render(string $title, string $body, string $subtitle = ''): void
                     'actions' => 'إجراءات المساعد',
                     'mail'    => 'إعدادات البريد',
                     'api'     => 'API والودجت',
+                    'mobile'  => 'تطبيق الموظفين',
                 ],
                 'النظام والأمان' => [
                     'jobs'     => 'مهام الخلفية',
@@ -117,7 +118,7 @@ function render(string $title, string $body, string $subtitle = ''): void
                 'privacy' => 'سياسة الخصوصية',
             ];
             if ($u['role'] === 'agent') {
-                $links += ['model' => 'نموذج المساعد', 'kb' => 'قاعدة المعرفة'];
+                $links += ['model' => 'نموذج المساعد', 'kb' => 'قاعدة المعرفة'] + (mobile_enabled($tid) ? ['mobile' => 'تطبيق الجوال'] : []);
             }
             $links += ['account' => 'حسابي'];
             foreach ($links as $p => $l) {
@@ -182,7 +183,7 @@ function render(string $title, string $body, string $subtitle = ''): void
     $bodyClass = ($u ? 'is-app' : 'is-auth') . (in_array($cur, ['login', 'register', 'forgot', 'reset', 'verify'], true) ? ' is-auth-form' : '');
     $toggleBtn = $u ? '<button type="button" class="menu-toggle" id="menuToggle" aria-label="القائمة">☰</button>' : '';
     $subHtml   = $subtitle !== '' ? '<p class="subtitle">' . e($subtitle) . '</p>' : '';
-    $qrScript  = $cur === 'account' ? '<script src="assets/qrcode.min.js" defer></script>' : '';
+    $qrScript  = in_array($cur, ['account', 'mobile'], true) ? '<script src="assets/qrcode.min.js" defer></script>' : '';
     $brandSub  = $siteNm !== '' ? '<small class="brand-sub">' . e($siteNm) . '</small>' : '';
 
     $brandHtml = '<div class="brand-wrap">'

@@ -36,6 +36,7 @@ foreach ([
     'dashboard',
     'assistant',
     'extras',
+    'mobile',
 ] as $f) {
     require_once __DIR__ . "/$f.php";
 }

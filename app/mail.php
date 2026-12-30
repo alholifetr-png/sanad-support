@@ -404,6 +404,7 @@ function notify_customer(int $ticketId): void
 
 function notify_staff(int $ticketId, string $what): void
 {
+    if (rate_limit("push-staff:$ticketId", 1, 120)) mobile_push_ticket($ticketId, $what);
     if (!rate_limit("notify-staff:$ticketId", 1, 600)) return;
     $t = row('SELECT tenant_id, subject, priority FROM tickets WHERE id = ?', [$ticketId]);
     if (!$t) return;

@@ -35,6 +35,7 @@ function config(?string $key = null): mixed
             'scanner'     => [],
             'privacy'     => [],
             'widget'      => [],
+            'mobile'      => [],
             'ai'          => [],
         ];
         $c['mail'] += [

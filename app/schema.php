@@ -34,6 +34,7 @@ function migrate(): void
         "jobs (id $pk, tenant_id INT NOT NULL DEFAULT 1, type VARCHAR(8) NOT NULL, payload TEXT NOT NULL, status VARCHAR(8) NOT NULL, attempts INT NOT NULL DEFAULT 0, available_at INT NOT NULL, locked_until INT NOT NULL DEFAULT 0, error VARCHAR(500))",
         "attachments (id $pk, tenant_id INT NOT NULL DEFAULT 1, ticket_id INT NOT NULL, message_id INT NOT NULL, stored CHAR(32) NOT NULL, name VARCHAR(190) NOT NULL, mime VARCHAR(60) NOT NULL, size INT NOT NULL, scan_status VARCHAR(20) NOT NULL DEFAULT 'clean', scan_detail VARCHAR(255) NOT NULL DEFAULT '', extracted_text TEXT, created_at VARCHAR(19) NOT NULL)",
         "api_keys (id $pk, tenant_id INT NOT NULL DEFAULT 1, name VARCHAR(100) NOT NULL, hash CHAR(64) NOT NULL UNIQUE, active INT NOT NULL DEFAULT 1, created_at VARCHAR(19) NOT NULL)",
+        "devices (id $pk, tenant_id INT NOT NULL, user_id INT NOT NULL, token_hash CHAR(64) NOT NULL UNIQUE, name VARCHAR(100) NOT NULL, platform VARCHAR(10) NOT NULL, pw_fp CHAR(32) NOT NULL, push_token VARCHAR(500) NOT NULL DEFAULT '', created_at VARCHAR(19) NOT NULL, last_seen VARCHAR(19) NOT NULL)",
         "settings (name VARCHAR(60) NOT NULL PRIMARY KEY, value TEXT NOT NULL)",
         "categories (id $pk, tenant_id INT NOT NULL DEFAULT 1, name VARCHAR(60) NOT NULL)",
         "canned (id $pk, tenant_id INT NOT NULL DEFAULT 1, title VARCHAR(100) NOT NULL, body TEXT NOT NULL)",
@@ -98,6 +99,7 @@ function migrate(): void
     }
 
     $indexes = [
+        'devices_user'    => 'devices (tenant_id, user_id)',
         'users_tenant'    => 'users (tenant_id, email)',
         'tickets_tenant'  => 'tickets (tenant_id, status, updated_at)',
         'tickets_user'    => 'tickets (user_id)',

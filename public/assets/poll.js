@@ -22,7 +22,7 @@
   }
 
   // رسم باركود المصادقة الثنائية محلياً على Canvas
-  var qrBox = document.getElementById('totpQr');
+  var qrBox = document.querySelector('#totpQr, #pairQr');
   if (qrBox && typeof window.qrcode === 'function') {
     var uri = qrBox.getAttribute('data-uri') || '';
     if (uri) {

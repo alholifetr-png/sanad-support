@@ -55,6 +55,9 @@ return [
         'origins'      => [],                       // مثل ['https://www.example.com']
         'allow_guests' => false,                    // زوار بلا حساب: معرفة وتحويل فقط، بلا إجراءات
     ],
+    'mobile' => [
+        'relay_url' => 'https://api.alrase.site/push/send', // خدمة إشعارات تطبيق الموظفين
+    ],
     'ai' => [
         'api_key'                => getenv('ANTHROPIC_API_KEY') ?: '',
         'model'                  => 'claude-sonnet-4-6',
