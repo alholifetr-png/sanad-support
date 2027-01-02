@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : index.php
  *  Description : الموجه الرئيسي ولوحة التحكم وبوابة العملاء ومركز المساعدة
- *  Version     : 3.0.8
+ *  Version     : 3.1.1
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -896,6 +896,11 @@ case 'file':
     if (!send_attachment($id, $u['role'] === 'customer' ? (int)$u['id'] : null, $u['role'] !== 'customer', $tid)) {
         abort(404, 'الملف غير موجود.');
     }
+    break;
+
+case 'reports':
+    require_role('admin');
+    reports_page($tid);
     break;
 
 case 'dashboard':

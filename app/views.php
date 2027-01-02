@@ -5,7 +5,7 @@
  *  --------------------------------------------------------------------
  *  File        : views.php
  *  Description : القوالب والعناصر المرئية وتخطيط اللوحة والواجهة
- *  Version     : 3.0.8
+ *  Version     : 3.1.1
  *  Author      : خضر الحليفي (Khidr Al-Hulaifi) — https://alrase.site
  *  Copyright   : © 2026 alrase.site — جميع الحقوق الفكرية والبرمجية محفوظة.
  *  License     : رخصة تجارية خاصة (Proprietary Commercial License).
@@ -76,6 +76,7 @@ function render(string $title, string $body, string $subtitle = ''): void
             $groups = [
                 'العمليات والدعم' => (is_super_admin($u) ? ['tenants' => 'الشركات (Multi-Tenant)'] : []) + [
                     'dashboard' => 'لوحة التحكم',
+                    'reports'   => 'التقارير',
                     'tickets'   => 'التذاكر والردود',
                     'help'      => 'مركز المساعدة',
                 ],
